@@ -373,8 +373,10 @@ ShellRoot {
       body.panelOpened()
       for (var i = 0; i < 3; i++) body.moveRequested(0, 1)
       body.activateRequested()
-      // A second request while the first runs is dropped, not queued.
-      service.setProfile("performance")
+      // A second request while the first runs is dropped, not queued. It asks
+      // for another profile, so the result shows that the keys made the change:
+      // with a dead Enter key, Balanced would become active.
+      service.setProfile("balanced")
       wait.waitFor(function() { return !service.busy && service.active === "performance" }, 20000, function(ok) {
         if (!ok) return shell.fail("the profile picked with the keys never became active: " + state())
         if (service.actionError !== "") return shell.fail("the change reported an error: " + state())

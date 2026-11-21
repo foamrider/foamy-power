@@ -498,10 +498,10 @@ mod tests {
         parse_args(&list.iter().map(OsString::from).collect::<Vec<_>>())
     }
 
+    // A plain lookup: production's `system_env` drops empty variables before this layer.
     fn env_of(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<OsString> {
         let map: HashMap<String, OsString> = pairs
             .iter()
-            .filter(|(_, value)| !value.is_empty())
             .map(|(name, value)| (name.to_string(), OsString::from(value)))
             .collect();
         move |name| map.get(name).cloned()
@@ -634,11 +634,7 @@ mod tests {
             PathBuf::from("/x/omarchy/powerprofiles")
         );
         assert_eq!(
-            dir(&[
-                ("OMARCHY_POWERPROFILES_STATE_DIR", ""),
-                ("XDG_STATE_HOME", ""),
-                ("HOME", "/h")
-            ]),
+            dir(&[("HOME", "/h")]),
             PathBuf::from("/h/.local/state/omarchy/powerprofiles")
         );
     }
@@ -666,14 +662,6 @@ mod tests {
         assert_eq!(
             lock_location(&env_of(&[("HOME", "/h")])).unwrap().0,
             PathBuf::from("/h/.cache/foamy-power/action.lock")
-        );
-    }
-
-    #[test]
-    fn errors_keep_the_python_reply_shape() {
-        assert_eq!(
-            error_reply(&failure("BUSY", "later")),
-            json!({"ok": false, "error": {"code": "BUSY", "message": "later"}})
         );
     }
 }

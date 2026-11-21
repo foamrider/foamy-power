@@ -95,6 +95,11 @@ FAKE = textwrap.dedent("""\
             print(json.dumps({{"type": "a{{sv}}", "data": [{{"OnBattery": {{"type": "b", "data": battery}}, "DaemonVersion": {{"type": "s", "data": "1.90"}}}}]}}))
     elif key == "omarchy-powerprofiles-set":
         data["applied"].append(args)
+        # What the real script reads at this moment: the saved default, if any.
+        # An empty variable counts as unset, as in the script.
+        state = os.environ.get("OMARCHY_POWERPROFILES_STATE_DIR") or None
+        saved = Path(state, *args[:1]) if state else None
+        data["seen"].append(saved.read_text() if saved and saved.is_file() else None)
     fixture.write_text(json.dumps(data))
 """)
 
@@ -123,6 +128,7 @@ class Helper(unittest.TestCase):
             "fail": [],
             "sleep": {},
             "applied": [],
+            "seen": [],
         }
         self.write_fixture()
         self.env = {
@@ -161,8 +167,6 @@ class Helper(unittest.TestCase):
             timeout=30,
         )
         self.assertEqual(result.returncode, code, result.stdout + result.stderr)
-        if code == 2:
-            return result
         self.assertEqual(result.stderr, "")
         self.assertEqual(len(result.stdout.splitlines()), 1, result.stdout)
         reply = json.loads(result.stdout)
@@ -179,27 +183,62 @@ class Helper(unittest.TestCase):
     def state_files(self):
         return sorted(p.name for p in self.state.iterdir())
 
+    def wait_for_no_fake_processes(self, seconds=2):
+        """Fail unless every fake that the helper started has ended within `seconds`."""
+        deadline = time.monotonic() + seconds
+        while True:
+            left = []
+            for proc in Path("/proc").iterdir():
+                try:
+                    cmdline = (proc / "cmdline").read_bytes()
+                except OSError:
+                    continue
+                if str(self.bin).encode() in cmdline:
+                    left.append(cmdline.replace(b"\0", b" ").decode(errors="replace"))
+            if not left:
+                return
+            if time.monotonic() > deadline:
+                self.fail(f"processes outlive the helper's reply: {left}")
+            time.sleep(0.02)
+
+    def side_effects(self, calls):
+        """The calls that are not one of the helper's two reads."""
+        return [argv for argv in calls if argv not in (GET_PROFILES, GET_SOURCE)]
+
 
 class ProfileTests(Helper):
     def test_current_selection_preserves_defaults(self):
         (self.state / "ac").write_text("performance\n")
         self.helper("set", "balanced")
-        self.assertEqual(self.argvs(), [GET_PROFILES, GET_SOURCE, set_profile("balanced"), GET_SOURCE])
+        calls = self.argvs()
+        self.assertEqual(calls[0], GET_PROFILES)
+        self.assertEqual(self.side_effects(calls), [set_profile("balanced")])
+        # The source is read before the change and checked again after it.
+        applied = calls.index(set_profile("balanced"))
+        self.assertIn(GET_SOURCE, calls[:applied])
+        self.assertIn(GET_SOURCE, calls[applied + 1 :])
         self.assertEqual((self.state / "ac").read_text(), "performance\n")
         self.assertEqual(self.read_fixture()["active"], "balanced")
 
     def test_inactive_default_never_applies(self):
         self.helper("default", "battery", "power-saver")
-        self.assertEqual(self.argvs(), [GET_PROFILES, GET_SOURCE, GET_SOURCE, GET_SOURCE])
+        calls = self.argvs()
+        self.assertEqual(calls[0], GET_PROFILES)
+        self.assertEqual(self.side_effects(calls), [])
         self.assertEqual((self.state / "battery").read_text(), "power-saver\n")
         self.assertEqual(self.read_fixture()["active"], "balanced")
 
     def test_active_default_applies(self):
         self.helper("default", "ac", "performance")
-        self.assertEqual(
-            self.argvs(), [GET_PROFILES, GET_SOURCE, GET_SOURCE, ["omarchy-powerprofiles-set", "ac"], GET_SOURCE]
-        )
+        calls = self.argvs()
+        self.assertEqual(calls[0], GET_PROFILES)
+        apply = ["omarchy-powerprofiles-set", "ac"]
+        self.assertEqual(self.side_effects(calls), [apply])
+        self.assertEqual(calls[calls.index(apply) - 1], GET_SOURCE)
+        self.assertEqual(calls[-1], GET_SOURCE)
         self.assertEqual((self.state / "ac").read_text(), "performance\n")
+        # Omarchy's script applies what the file holds: it is written first.
+        self.assertEqual(self.read_fixture()["seen"], ["performance\n"])
 
     def test_default_file_is_private_and_replaced_whole(self):
         (self.state / "ac").write_text("balanced\n")
@@ -295,6 +334,39 @@ class ProfileTests(Helper):
         self.assertEqual((self.base / "state/omarchy/powerprofiles/battery").read_text(), "balanced\n")
         self.assertEqual(self.state_files(), [])
 
+    def test_empty_variables_count_as_unset(self):
+        # As in Omarchy's scripts and the widget (${XDG_STATE_HOME:-$HOME/.local/state}).
+        # A helper that took "" as a path would write into its working directory.
+        env = {
+            **self.env,
+            "OMARCHY_POWERPROFILES_STATE_DIR": "",
+            "XDG_STATE_HOME": "",
+            "XDG_RUNTIME_DIR": "",
+            "XDG_CACHE_HOME": "",
+        }
+        before = sorted(p.name for p in self.base.iterdir())
+        self.helper("default", "battery", "balanced", env=env)
+        # First, so a failure names what landed in the working directory.
+        self.assertEqual(sorted(p.name for p in self.base.iterdir()), before)
+        home = self.base / "home"
+        self.assertEqual((home / ".local/state/omarchy/powerprofiles/battery").read_text(), "balanced\n")
+        lock = home / ".cache/foamy-power/action.lock"
+        self.assertTrue(lock.is_file(), f"no lock at {lock}")
+
+    def test_default_refuses_a_symlinked_target(self):
+        # A planted link must not redirect the write to another file.
+        outside = self.base / "outside"
+        outside.write_text("keep\n")
+        (self.state / "ac").symlink_to(outside)
+        self.assertEqual(
+            self.error("default", "ac", "balanced"),
+            {"code": "STATE_WRITE_FAILED", "message": "Cannot save power-profile state. Check directory permissions."},
+        )
+        self.assertEqual(outside.read_text(), "keep\n")
+        self.assertTrue((self.state / "ac").is_symlink())
+        self.assertEqual(self.state_files(), ["ac"])
+        self.assertEqual(self.read_fixture()["applied"], [])
+
     def test_unwritable_state_reports_write_failure(self):
         blocker = self.base / "blocker"
         blocker.write_text("")
@@ -360,11 +432,15 @@ class BoundaryTests(Helper):
         self.assertNotIn(set_profile("balanced"), self.argvs())
 
     def test_failing_service_hides_its_diagnostics(self):
-        self.write_fixture(fail=["set-property"])
-        self.assertEqual(
-            self.error("set", "balanced"),
-            {"code": "COMMAND_FAILED", "message": "busctl failed. Check the power service and permissions."},
-        )
+        # The fake prints a machine id on stderr; the reply never carries it,
+        # and helper() asserts an empty stderr.
+        for call in ("get-property", "GetAll", "set-property"):
+            with self.subTest(call=call):
+                self.write_fixture(fail=[call])
+                self.assertEqual(
+                    self.error("set", "balanced"),
+                    {"code": "COMMAND_FAILED", "message": "busctl failed. Check the power service and permissions."},
+                )
 
     def test_missing_busctl(self):
         (self.bin / "busctl").unlink()
@@ -380,6 +456,8 @@ class BoundaryTests(Helper):
             self.error("set", "balanced"), {"code": "TIMEOUT", "message": "Power service timed out. Try again."}
         )
         self.assertLess(time.monotonic() - started, 10)
+        # The hung busctl is stopped, not left behind.
+        self.wait_for_no_fake_processes()
 
     def test_slow_service_answers_within_the_widget_deadline(self):
         # Every call answers inside its 5 s deadline and the source keeps
@@ -404,17 +482,17 @@ class BoundaryTests(Helper):
         self.assertEqual(result.returncode, 1, f"{result.stdout}{result.stderr} after {elapsed:.1f} s")
         self.assertEqual(json.loads(result.stdout)["error"]["code"], "TIMEOUT")
         self.assertLess(elapsed, 27)
-        # Nothing the helper started outlives its reply (each fake saves the
-        # fixture when it finishes).
+        # Nothing the helper started outlives its reply, so nothing acts late
+        # (each fake saves the fixture when it finishes).
         fixture = (self.bin / "fixture.json").read_text()
-        time.sleep(4)
+        self.wait_for_no_fake_processes()
         self.assertEqual((self.bin / "fixture.json").read_text(), fixture)
 
     def test_commands_run_in_the_c_locale(self):
         self.helper("default", "ac", "balanced", env={**self.env, "LC_ALL": "nb_NO.UTF-8"})
         self.assertEqual({call["lc_all"] for call in self.calls()}, {"C"})
 
-    def test_no_status_command(self):
+    def test_invalid_arguments_change_nothing(self):
         for args in (
             ["status"],
             [],
@@ -425,11 +503,13 @@ class BoundaryTests(Helper):
             ["default", "ac"],
         ):
             with self.subTest(args=args):
-                result = self.helper(*args, code=2)
-                if result.stdout.strip():
-                    self.assertEqual(json.loads(result.stdout)["error"]["code"], "INVALID_ARGUMENT")
+                self.assertEqual(
+                    self.helper(*args, code=2)["error"],
+                    {"code": "INVALID_ARGUMENT", "message": "Invalid power profile or source."},
+                )
         self.assertEqual(self.argvs(), [])
         self.assertEqual(self.state_files(), [])
+        self.assertEqual(list(self.runtime.iterdir()), [])
 
 
 if __name__ == "__main__":

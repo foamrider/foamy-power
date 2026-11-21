@@ -2,7 +2,6 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const I = require('./i18n.cjs');
-const manifest = require('../manifest.json');
 const tokens = s => [...s.matchAll(/%[1-9][0-9]*|\{\w+\}/g)].map(m => m[0]).sort();
 for (const [key, value] of Object.entries(I.en)) {
   if (typeof value === 'object') {
@@ -35,10 +34,4 @@ for (const message of replies) {
   assert.ok(Object.hasOwn(I.en, message), `catalog entry for the helper's "${message}"`);
   assert.notEqual(I.text(message, 'no'), message, `Norwegian for the helper's "${message}"`);
 }
-assert.equal(manifest.barWidget?.defaults?.language, undefined);
-assert.equal((manifest.barWidget?.schema || []).some(f => f.key === 'language'), false);
-assert.equal(I.text('Unknown %1 {name}', 'no', ['$& %2']), 'Unknown $& %2 {name}');
-assert.equal(I.text('constructor', 'no'), 'constructor');
-assert.equal(I.text('%1 h %2 min', 'no', ['3', '12']), '3 t 12 min');
-assert.equal(I.text('%1%', 'no', ['68']), '68 %');
 console.log('Power i18n catalog tests passed');

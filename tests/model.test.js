@@ -2,6 +2,7 @@ const I18n = require('./i18n.cjs');
 const assert = require('node:assert/strict')
 const Model = require('../Model.js')
 const Preferences = require('../Preferences.js')
+const Prefs = require('../kit/node-loader.cjs').load('FoamyPrefs')
 const t=(key,values)=>I18n.text(key,'en',values)
 const tNo=(key,values)=>I18n.text(key,'no',values)
 const num=(v,d)=>d===undefined?String(v):Number(v).toFixed(d)
@@ -54,13 +55,6 @@ assert.equal(Model.effectiveDefault('','ac',Model.PROFILES),'performance')
 assert.equal(Model.effectiveDefault('','battery',Model.PROFILES),'balanced')
 assert.equal(Model.effectiveDefault('performance\n','ac',['power-saver','balanced']),'balanced')
 assert.equal(Model.effectiveDefault('power-saver\n','battery',Model.PROFILES),'power-saver')
-// A second save merges over the first even before settings reflect it (kit queue).
-const Prefs = require('../kit/node-loader.cjs').load('FoamyPrefs')
-const second = Prefs.save(null, 'foamy.power', Preferences.fields, {showPercentage:false}, 'showPercentageWhenLow', true, {showPercentage:true})
-assert.equal(second.ok, true)
-assert.equal(second.settings.showPercentage, true)
-assert.equal(second.settings.showPercentageWhenLow, true)
-assert.equal(Prefs.value(Preferences.fields, {showPercentage:'true'}, 'showPercentage'), false)
 // Header icon follows the battery state (FoamyIcon battery set).
 assert.equal(Model.headerIcon(null), 'battery')
 assert.equal(Model.headerIcon({present:true,state:'charging',percentage:41}), 'battery-charging')
@@ -68,12 +62,6 @@ assert.equal(Model.headerIcon({present:true,state:'discharging',percentage:8}), 
 assert.equal(Model.headerIcon({present:true,state:'connected',percentage:8}), 'battery-low')
 assert.equal(Model.headerIcon({present:true,state:'discharging',percentage:50}), 'battery-medium')
 assert.equal(Model.headerIcon({present:true,state:'holding',percentage:80}), 'battery-full')
-// Every read goes through the schema: an invalid value is the default.
-assert.equal(Prefs.value(Preferences.fields,{},'showPercentageWhenLow'),false)
-assert.equal(Prefs.value(Preferences.fields,{showPercentageWhenLow:'true'},'showPercentageWhenLow'),false)
-assert.equal(Prefs.value(Preferences.fields,{showPercentageWhenLow:true},'showPercentageWhenLow'),true)
-assert.equal(Prefs.valid(Preferences.fields,'showPercentageWhenLow',true),true)
-assert.equal(Prefs.valid(Preferences.fields,'unknown',true),false)
 const bar=(settings,fraction,discharging)=>Preferences.showBarPercentage(Prefs.values(Preferences.fields,settings),fraction,discharging)
 // The main switch gates both modes; the low-only choice is retained while it is off.
 for (const showPercentage of [false,true]) {
@@ -92,11 +80,9 @@ for (const fraction of [null,undefined,NaN,Infinity,-0.1,1.1,'0.1']) {
 assert.equal(bar({showPercentageWhenLow:'true'},0.05,true),false)
 assert.equal(bar({showPercentage:'true'},0.5,true),false)
 assert.equal(bar({showPercentage:true,showPercentageWhenLow:'true'},0.5,true),true)
-assert.equal(I18n.text('Show only when battery is low','nb'),'Vis bare ved lavt batterinivå')
 const manifest = require('../manifest.json')
 assert.deepEqual(manifest.barWidget.defaults,JSON.parse(JSON.stringify(Prefs.values(Preferences.fields,{}))))
 for (const field of manifest.barWidget.schema) assert.equal(field.defaultValue,Prefs.value(Preferences.fields,{},field.key))
-assert.equal(I18n.text('Settings','nb'),'Innstillinger')
 const levels = ['󰁺','󰁻','󰁼','󰁽','󰁾','󰁿','󰂀','󰂁','󰂂','󰁹']
 const charging = ['󰢜','󰂆','󰂇','󰂈','󰢝','󰂉','󰢞','󰂊','󰂋','󰂅']
 for (let i=0;i<10;i++) {

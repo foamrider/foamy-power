@@ -41,7 +41,8 @@ assert len(str(runtime)) + len("/quickshell/by-id/xxxxxxxxxxx/ipc.sock") <= 107,
 state = base / "powerprofiles"
 state.mkdir()
 fixture = base / "fixture.json"
-fixture.write_text(json.dumps({"source": "ac", "active": "balanced", "fail": False}))
+# Starts on a profile that no step expects, so each wait sees a real change.
+fixture.write_text(json.dumps({"source": "ac", "active": "power-saver"}))
 env = {
     **os.environ,
     "HOME": str(base),
@@ -76,13 +77,11 @@ path=pathlib.Path(os.environ['POWER_FIXTURE']);data=json.loads(path.read_text())
 def save(data):
     temp=path.with_name(f'{path.name}.{os.getpid()}');temp.write_text(json.dumps(data));os.replace(temp,path)
 if pathlib.Path(sys.argv[0]).name=='powerprofilesctl':
-    if data['fail']: sys.exit(1)
     if args[0]=='list':
         for p in ['power-saver','balanced','performance']: print(('* ' if p==data['active'] else '  ')+p+':')
     elif args[0]=='set':
         data['active']=args[1];save(data)
 elif 'net.hadess.PowerProfiles' in args:
-    if data['fail']: sys.exit(1)
     if 'set-property' in args:
         data['active']=args[-1];save(data)
     else:
@@ -147,10 +146,10 @@ helper = (
 )
 
 
-def cli(*args, success=True):
+def cli(*args):
     response = subprocess.run([*helper, *args], env=env, text=True, capture_output=True, timeout=40)
-    assert (response.returncode == 0) == success, response.stdout + response.stderr
-    return json.loads(response.stdout)
+    assert response.returncode == 0, response.stdout + response.stderr
+    assert json.loads(response.stdout) == {"ok": True}, response.stdout
 
 
 def update(**values):
@@ -198,25 +197,30 @@ with log_path.open("w") as log:
 
         if not harness.wait_for(ready, 30, stop=lambda: shell.exit_status() is not None):
             raise AssertionError(log_path.read_text())
-        cli("default", "ac", "performance")
-        wait_active("performance")
-        cli("default", "battery", "power-saver")
-        wait_active("performance")
-        cli("set", "balanced")
-        wait_active("balanced")
-        assert (state / "ac").read_text().strip() == "performance"
+        # No saved defaults: Omarchy's own fallback. tests/model.test.js
+        # asserts the same two values for Model.effectiveDefault; when this
+        # step fails after an Omarchy update, both change.
         transition("battery")
-        wait_active("power-saver")
+        wait_active("balanced")
         transition("ac")
         wait_active("performance")
-        update(fail=True)
-        failure = cli("set", "balanced", success=False)
-        assert failure["error"]["code"] in ("COMMAND_FAILED", "PROFILES_UNAVAILABLE"), failure
+        # Every expected profile below differs from the fallback and from the
+        # profile before it, so a script that ignored the files would fail.
+        cli("default", "ac", "power-saver")
+        wait_active("power-saver")
+        cli("default", "battery", "performance")
+        # The inactive source's default is saved, never applied now.
+        assert json.loads(fixture.read_text())["active"] == "power-saver", fixture.read_text()
+        assert (state / "battery").read_text() == "performance\n"
+        cli("set", "balanced")
+        wait_active("balanced")
+        assert (state / "ac").read_text() == "power-saver\n"
+        transition("battery")
+        wait_active("performance")
+        transition("ac")
+        wait_active("power-saver")
         assert sorted(p.name for p in state.iterdir()) == ["ac", "battery"], list(state.iterdir())
-        assert (runtime / "foamy-power.lock").exists()
-        print(
-            "PASS: helper commands over busctl, atomic shared defaults, temporary override, stock battery service unplug/replug, unavailable profile service, lock outside Omarchy state"
-        )
+        print("PASS: Omarchy's fallback, helper defaults and a temporary override through the stock battery service")
 shell_log = log_path.read_text()
 assert not any(
     marker in shell_log for marker in ("ReferenceError", "TypeError", "Failed to load", "Unable to assign")

@@ -107,6 +107,7 @@ test('busctl profile replies', () => {
 })
 
 test('effective defaults follow omarchy-powerprofiles-set', () => {
+  // tests/integration.py checks the two no-file values against the real script.
   assert.equal(Model.effectiveDefault('','ac',Model.PROFILES),'performance')
   assert.equal(Model.effectiveDefault('','battery',Model.PROFILES),'balanced')
   assert.equal(Model.effectiveDefault('performance\n','ac',['power-saver','balanced']),'balanced')

@@ -334,6 +334,37 @@ class ProfileTests(Helper):
         self.assertEqual((self.base / "state/omarchy/powerprofiles/battery").read_text(), "balanced\n")
         self.assertEqual(self.state_files(), [])
 
+    def test_empty_variables_count_as_unset(self):
+        # As in Omarchy's scripts and the widget (${XDG_STATE_HOME:-$HOME/.local/state}).
+        # A helper that took "" as a path would write into its working directory.
+        env = {
+            **self.env,
+            "OMARCHY_POWERPROFILES_STATE_DIR": "",
+            "XDG_STATE_HOME": "",
+            "XDG_RUNTIME_DIR": "",
+            "XDG_CACHE_HOME": "",
+        }
+        before = sorted(p.name for p in self.base.iterdir())
+        self.helper("default", "battery", "balanced", env=env)
+        home = self.base / "home"
+        self.assertEqual((home / ".local/state/omarchy/powerprofiles/battery").read_text(), "balanced\n")
+        self.assertTrue((home / ".cache/foamy-power/action.lock").is_file())
+        self.assertEqual(sorted(p.name for p in self.base.iterdir()), before)
+
+    def test_default_refuses_a_symlinked_target(self):
+        # A planted link must not redirect the write to another file.
+        outside = self.base / "outside"
+        outside.write_text("keep\n")
+        (self.state / "ac").symlink_to(outside)
+        self.assertEqual(
+            self.error("default", "ac", "balanced"),
+            {"code": "STATE_WRITE_FAILED", "message": "Cannot save power-profile state. Check directory permissions."},
+        )
+        self.assertEqual(outside.read_text(), "keep\n")
+        self.assertTrue((self.state / "ac").is_symlink())
+        self.assertEqual(self.state_files(), ["ac"])
+        self.assertEqual(self.read_fixture()["applied"], [])
+
     def test_unwritable_state_reports_write_failure(self):
         blocker = self.base / "blocker"
         blocker.write_text("")

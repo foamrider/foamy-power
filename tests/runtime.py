@@ -20,6 +20,11 @@ instead of empty data. Then the test installs a working `busctl` stub and
 asks for a refresh over `qs ipc`; the widget recovers, and a profile picked
 with the keys goes through the real helper and shows as the active one.
 
+A third run loads the popup body alone and feeds it battery and profile
+states: the visible texts for discharging, charging, holding, several
+batteries, no battery and loading, the unavailable profiles with Retry, the
+marked profile button and its clicks, and the settings toggles and dropdowns.
+
   python3 tests/runtime.py
 
 Runs on Omarchy 4.5: the installed /usr/share/omarchy/shell, or the tree in
@@ -384,6 +389,150 @@ ShellRoot {
 }
 """
 
+# The popup body alone, fed battery and profile states through its
+# properties (as preview/Preview.qml does), read back as the visible texts.
+VIEW = r"""import QtQuick
+import Quickshell
+import qs.Ui
+import "harness"
+import "plugin" as Plugin
+
+ShellRoot {
+  id: shell
+  property var requested: []
+  property bool failed: false
+  function fail(message) { failed = true; console.log("FOAMY FAIL " + message) }
+  function check(condition, message) { if (!condition) fail(message); return condition }
+
+  FloatingWindow {
+    implicitWidth: 1920; implicitHeight: 1080
+    ScreenSim { }
+    Plugin.PowerView {
+      id: view
+      battery: ({ present: false })
+      width: 420
+      height: 1000
+      onProfileRequested: function(profile) { shell.requested = shell.requested.concat([profile]) }
+    }
+  }
+
+  // Visible, non-empty Text items in tree order.
+  function texts() {
+    var out = []
+    var walk = function(at) {
+      if (!at || !at.visible || at.opacity === 0) return
+      if (typeof at.text === "string" && at.elide !== undefined && at.lineCount !== undefined && at.text !== "") out.push(at.text)
+      for (var child of at.children) walk(child)
+    }
+    walk(view)
+    return out
+  }
+  function walkAll(item, keep, found) {
+    if (!item) return found
+    if (keep(item)) found.push(item)
+    for (var child of item.children) walkAll(child, keep, found)
+    return found
+  }
+  function profileButtons() {
+    return walkAll(view, function(item) { return typeof item.modelData === "string" && typeof item.selected === "boolean" }, [])
+  }
+  function toggle(label) {
+    return walkAll(view, function(item) { return item.label === label && typeof item.checked === "boolean" }, [])[0] || null
+  }
+  function count(list, text) { return list.filter(function(t) { return t === text }).length }
+  // Each `label` is followed by its value, as a Fact shows them (the
+  // details come last; a status text can repeat a label above them).
+  function pairs(name, list, expected) {
+    for (var label in expected) {
+      var at = list.lastIndexOf(label)
+      check(at >= 0 && list[at + 1] === expected[label], name + ": " + label + " shows " + JSON.stringify(expected[label]) + ": " + JSON.stringify(list))
+    }
+  }
+  function shows(name, list, wanted, unwanted) {
+    for (var text of wanted) check(list.indexOf(text) >= 0, name + " shows " + JSON.stringify(text) + ": " + JSON.stringify(list))
+    for (var text of (unwanted || [])) check(list.indexOf(text) < 0, name + " does not show " + JSON.stringify(text) + ": " + JSON.stringify(list))
+  }
+  readonly property var profileLabels: ["Power saver", "Balanced", "Performance"]
+  function battery(values) {
+    return Object.assign({ present: true, percentage: 68, state: "discharging", capacity: 57, rate: 9.4, seconds: 11520, cycles: 186, threshold: null, count: 1 }, values)
+  }
+  // Every property back to a populated, idle overview.
+  function show(values) {
+    var state = Object.assign({
+      battery: battery({}), ready: true, profiles: ["power-saver", "balanced", "performance"], activeProfile: "balanced",
+      defaults: { ac: "performance", battery: "power-saver" }, settings: {}, error: "", busy: false, editingSettings: false, saving: false, settingsError: ""
+    }, values)
+    for (var key in state) view[key] = state[key]
+    return texts()
+  }
+
+  Component.onCompleted: Qt.callLater(run)
+
+  function run() {
+    var t = show({})
+    shows("discharging", t, ["Power", "68% · On battery", "3 h 12 min left", "9.4 W", "Battery details"].concat(profileLabels), ["Unavailable", "Retry", "Charging at"])
+    pairs("discharging", t, { "Full capacity": "57 Wh", "Charge cycles": "186", "Discharging at": "9.4 W", "Time left": "3 h 12 min" })
+
+    t = show({ battery: battery({ percentage: 41, state: "charging", rate: 24.6, seconds: 2520 }) })
+    shows("charging", t, ["41% · Charging", "42 min to full"], ["Discharging at"])
+    pairs("charging", t, { "Charging at": "24.6 W", "Time to full": "42 min" })
+    t = show({ battery: battery({ percentage: 41, state: "charging", rate: 24.6, seconds: null }) })
+    // The summary under the status line is a bare dash, not "— to full".
+    check(t[t.indexOf("Charging") + 1] === "—", "charging, time unknown: the summary is \"—\": " + JSON.stringify(t))
+    pairs("charging, time unknown", t, { "Time to full": "—" })
+
+    t = show({ battery: battery({ percentage: 79, state: "holding", rate: 0, seconds: null, threshold: 80 }) })
+    shows("holding", t, ["79% · Charge limit", "Holding at 80%"], ["0 W"])
+    pairs("holding", t, { "Battery state": "Holding", "Charge limit": "80%" })
+
+    t = show({ battery: battery({ percentage: 55, state: "connected", rate: null, seconds: null, cycles: null, count: 2 }) })
+    shows("connected, two packs", t, ["55% · Connected", "Connected to power", "Cycle counts are per battery; no combined value is available."])
+    pairs("connected, two packs", t, { "Charge cycles": "—", "Battery state": "Connected" })
+
+    t = show({ battery: { present: false } })
+    check(count(t, "No battery detected") === 1, "no battery: \"No battery detected\" once: " + JSON.stringify(t))
+    shows("no battery", t, profileLabels, ["Battery details", "Full capacity"])
+
+    t = show({ battery: { present: false }, ready: false })
+    check(count(t, "Reading battery…") === 1, "loading: \"Reading battery…\" once: " + JSON.stringify(t))
+    shows("loading", t, [], ["No battery detected", "Battery details"])
+
+    var error = "Power profiles are unavailable. Check power-profiles-daemon."
+    t = show({ profiles: [], activeProfile: "", error: error })
+    shows("profiles unavailable", t, ["Unavailable", error, "Retry"], profileLabels)
+
+    show({ activeProfile: "performance" })
+    var buttons = profileButtons()
+    var marked = buttons.filter(function(b) { return b.selected }).map(function(b) { return b.modelData })
+    check(JSON.stringify(buttons.map(function(b) { return b.modelData })) === '["power-saver","balanced","performance"]', "one button per profile, in order")
+    check(JSON.stringify(marked) === '["performance"]', "only the active profile is marked: " + JSON.stringify(marked))
+    buttons[0].clicked()
+    check(JSON.stringify(shell.requested) === '["power-saver"]', "a click asks for that profile: " + JSON.stringify(shell.requested))
+    view.busy = true
+    buttons[1].clicked()
+    check(shell.requested.length === 1, "no request while an action runs: " + JSON.stringify(shell.requested))
+
+    show({ editingSettings: true, settings: { showPercentage: "true" } })
+    var main = toggle("Show percentage in the bar"), low = toggle("Show only when battery is low")
+    if (check(main && low, "both bar toggles exist")) {
+      check(main.checked === false && !low.visible, "an invalid stored \"true\" reads as off and hides the low-only toggle")
+      show({ editingSettings: true, settings: { showPercentage: true } })
+      check(main.checked === true && low.visible, "the low-only toggle shows while the percentage is on")
+      show({ editingSettings: true, settings: { showPercentage: true }, saving: true })
+      check(!main.enabled && !low.enabled, "the toggles are disabled while saving")
+    }
+    show({ editingSettings: true, profiles: [] })
+    var dropdowns = ["acDefault", "batteryDefault"].map(function(name) { return walkAll(view, function(item) { return item.objectName === name }, [])[0] })
+    check(dropdowns[0] && dropdowns[1] && !dropdowns[0].enabled && !dropdowns[1].enabled, "both default dropdowns are disabled without profiles")
+    show({ editingSettings: true })
+    check(dropdowns[0].enabled && dropdowns[1].enabled, "the default dropdowns are enabled with profiles")
+
+    if (!failed) console.log("FOAMY DONE")
+    Qt.quit()
+  }
+}
+"""
+
 # The widget's profile read answers; the helper's calls (--system) fail.
 BUSCTL = """#!/bin/sh
 printf '%s\\n' "$*" >>"$FOAMY_BUSCTL_LOG"
@@ -511,6 +660,11 @@ def run(host):
     return finish(r, "foamy-power runtime", problems)
 
 
+def run_view(host):
+    r = harness.Run(host, VIEW, plugin=plugin, prefix=f"foamy-power-view-{host}-")
+    return finish(r.run(timeout=40), "foamy-power runtime (what the popup shows)")
+
+
 def finish(r, name, problems=()):
     """Pass only when the scene finished, the checks after it held and no
     real host command was tried."""
@@ -527,4 +681,4 @@ def finish(r, name, problems=()):
     return ok
 
 
-sys.exit(0 if all([run("4.5"), run_failed_start("4.5")]) else 1)
+sys.exit(0 if all([run("4.5"), run_failed_start("4.5"), run_view("4.5")]) else 1)

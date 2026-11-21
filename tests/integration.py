@@ -41,7 +41,7 @@ assert len(str(runtime)) + len("/quickshell/by-id/xxxxxxxxxxx/ipc.sock") <= 107,
 state = base / "powerprofiles"
 state.mkdir()
 fixture = base / "fixture.json"
-# Starts on a profile that no step expects, so each wait sees a real change.
+# Starts on a profile that the first step does not expect, so its wait sees a real change.
 fixture.write_text(json.dumps({"source": "ac", "active": "power-saver"}))
 env = {
     **os.environ,

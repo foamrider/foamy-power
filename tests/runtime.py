@@ -642,7 +642,7 @@ def run(host):
             "FOAMY_PLUGIN_ID": PLUGIN_ID,
         }
     )
-    r.run(timeout=90)
+    r.run(timeout=60)
     for line in r.log.splitlines():
         if ("WARN" in line or "rror" in line) and "wl_display" not in line and "window masks" not in line:
             print("  log:", line.strip())
@@ -653,9 +653,10 @@ def run(host):
         problems.append(f"the widget reads only ActiveProfile and Profiles: {reads}")
     # Two actions ran (a default pick and a profile key); the stub refuses the
     # helper's first call, so each leaves one line. Opening, Settings, Retry
-    # and refresh run no helper.
+    # and refresh run no helper. A scene that stopped early ran fewer actions
+    # and already names its failure, so the count is checked only after a full run.
     helper = [line for line in lines if line.startswith("--system")]
-    if helper != [HELPER_READ] * 2:
+    if r.ok and helper != [HELPER_READ] * 2:
         problems.append(f"one helper call per action, two actions: {helper}")
     return finish(r, "foamy-power runtime", problems)
 

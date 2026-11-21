@@ -346,10 +346,12 @@ class ProfileTests(Helper):
         }
         before = sorted(p.name for p in self.base.iterdir())
         self.helper("default", "battery", "balanced", env=env)
+        # First, so a failure names what landed in the working directory.
+        self.assertEqual(sorted(p.name for p in self.base.iterdir()), before)
         home = self.base / "home"
         self.assertEqual((home / ".local/state/omarchy/powerprofiles/battery").read_text(), "balanced\n")
-        self.assertTrue((home / ".cache/foamy-power/action.lock").is_file())
-        self.assertEqual(sorted(p.name for p in self.base.iterdir()), before)
+        lock = home / ".cache/foamy-power/action.lock"
+        self.assertTrue(lock.is_file(), f"no lock at {lock}")
 
     def test_default_refuses_a_symlinked_target(self):
         # A planted link must not redirect the write to another file.

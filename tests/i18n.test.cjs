@@ -30,12 +30,40 @@ test('English is the source and Norwegian has every key with the same placeholde
   }
 });
 
+// The literal keys in the first argument of each FoamyI18n.t/tn call and
+// of the views' t() wrappers (`t("…")`, `root.t(cond ? "…" : "…")`). Only
+// a literal at the start of the argument or right after `?` or `:` is a key;
+// one compared with `===` is a state value.
+function literalKeys(source) {
+  const keys = [];
+  for (const call of source.matchAll(/(?:FoamyI18n\.tn?|\bt)\(/g)) {
+    const start = call.index + call[0].length;
+    let depth = 0;
+    let end = start;
+    for (; end < source.length; end++) {
+      const c = source[end];
+      if (c === '"') {
+        end = source.indexOf('"', end + 1);
+        // -1 would restart the scan at the start of the file and never end.
+        if (end < 0) throw new Error(`unterminated string after t( at ${call.index}`);
+      } else if (c === '(' || c === '[') depth++;
+      else if ((c === ')' || c === ']') && depth-- === 0) break;
+      else if (c === ',' && depth === 0) break;
+    }
+    for (const m of source.slice(start, end).matchAll(/(?:^|[?:])\s*"((?:[^"\\]|\\.)*)"/g))
+      keys.push(JSON.parse(`"${m[1]}"`));
+  }
+  return keys;
+}
+
 test('every literal string the plugin asks FoamyI18n for has a catalog entry', () => {
   const used = new Set();
   for (const file of fs.readdirSync(root).filter(f => /\.(qml|js)$/.test(f)))
-    for (const m of read(file).matchAll(/FoamyI18n\.tn?\(\s*"((?:[^"\\]|\\.)*)"/g)) used.add(JSON.parse(`"${m[1]}"`));
-  // A pattern that stops matching would find nothing and pass.
-  assert.ok(used.size >= 9, `literal FoamyI18n strings found: ${used.size}`);
+    for (const key of literalKeys(read(file))) used.add(key);
+  // A pattern that stops matching would find too little and pass.
+  assert.ok(used.size >= 30, `literal FoamyI18n strings found: ${used.size}`);
+  for (const key of ['Reading battery…', 'Charging at', 'Time to full', 'Show percentage in the bar'])
+    assert.ok(used.has(key), `the scan finds "${key}"`);
   for (const key of used) assert.ok(hasEntry(key), `catalog entry for ${key}`);
 });
 

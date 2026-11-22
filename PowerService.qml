@@ -162,7 +162,9 @@ QtObject {
   }
 
   // A failed default save leaves `defaults` as it was; the settings page
-  // needs to know which pick failed to show the saved default again.
+  // needs to know which pick failed to show the saved default again. Not
+  // sent when the helper saved the default and only its apply failed: then
+  // `defaults` follows the state file to the pick.
   signal defaultFailed(string source, string profile)
   property var actionArgs: []
 
@@ -176,9 +178,9 @@ QtObject {
     actionProcess.running = true
   }
 
-  function failAction(message) {
+  function failAction(message, saved) {
     actionError = message
-    if (actionArgs[0] === "default")
+    if (actionArgs[0] === "default" && !saved)
       defaultFailed(actionArgs[1], actionArgs[2])
   }
   // Each action ends here once, like finishProbe: a wrapper that couldn't
@@ -189,19 +191,22 @@ QtObject {
     actionInFlight = false
     if (FoamyNative.unavailable(code)) {
       // No helper for this CPU (or not executable): say so; actions only run on request, never retried.
-      failAction(FoamyNative.UNAVAILABLE_TEXT)
+      failAction(FoamyNative.UNAVAILABLE_TEXT, false)
       return
     }
     var failure = ""
+    var saved = false
     try {
       var response = JSON.parse(text)
-      if (code !== 0 || response.ok !== true)
+      if (code !== 0 || response.ok !== true) {
         failure = response.error && typeof response.error.message === "string" ? response.error.message : "Power action failed. Try again."
+        saved = !!response.error && response.error.code === "DEFAULT_SAVED_APPLY_FAILED"
+      }
     } catch (error) {
       failure = "Power action failed. Try again."
     }
     if (failure !== "")
-      failAction(failure)
+      failAction(failure, saved)
     acFile.reload()
     batteryFile.reload()
     Qt.callLater(refreshProfiles)

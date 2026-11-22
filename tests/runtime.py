@@ -19,7 +19,10 @@ A second run starts with only `qs` and the harness's omarchy stubs on PATH:
 a profile read or an action whose command can't start ends with an error
 instead of empty data. Then the test installs a working `busctl` stub and
 asks for a refresh over `qs ipc`; the widget recovers, and a profile picked
-with the keys goes through the real helper and shows as the active one.
+with the keys goes through the real helper and shows as the active one. Last,
+an AC default is picked whose save succeeds while `omarchy-powerprofiles-set`
+fails: the dropdown keeps the pick until the saved file is read and never
+shows the old default again.
 
 A third run loads the popup body alone and feeds it battery and profile
 states: the visible texts for discharging, charging, holding, several
@@ -384,6 +387,33 @@ ShellRoot {
         if (service.actionError !== "") return shell.fail("the change reported an error: " + state())
         var shown = marked(body, [])
         if (JSON.stringify(shown) !== '["performance"]') return shell.fail("marked profile buttons: " + JSON.stringify(shown))
+        savedNotApplied()
+      })
+    })
+  }
+  function find(item, name) {
+    if (!item) return null
+    if (item.objectName === name) return item
+    var kids = item.children || []
+    for (var i = 0; i < kids.length; i++) { var hit = find(kids[i], name); if (hit) return hit }
+    return null
+  }
+  // The helper writes the AC default, then the stub omarchy-powerprofiles-set
+  // fails to apply it. The default was saved, so the dropdown must not fall
+  // back to the old one before the state file is read again.
+  function savedNotApplied() {
+    one.openSettings()
+    wait.waitFor(function() { return one.editingSettings && find(one.popup.bodyItem, "acDefault") !== null }, 10000, function(ok) {
+      if (!ok) return shell.fail("Settings never showed the AC dropdown")
+      var dd = find(one.popup.bodyItem, "acDefault")
+      if (dd.value !== "performance") return shell.fail("the AC default without a state file: " + dd.value)
+      var shownValues = []
+      dd.shownValueChanged.connect(function() { shownValues.push(dd.shownValue) })
+      dd.select("power-saver")
+      wait.waitFor(function() { return !service.busy && service.actionError !== "" && dd.value === "power-saver" }, 20000, function(ok) {
+        if (!ok) return shell.fail("the saved AC default never reached the dropdown: " + state() + ", value " + dd.value)
+        if (service.actionError !== "Default saved, but the active profile could not be applied. Try again.") return shell.fail("the helper's reply: " + state())
+        if (JSON.stringify(shownValues) !== '["power-saver"]') return shell.fail("the AC dropdown showed " + JSON.stringify(shownValues) + " after a default that was saved but not applied")
         one.close()
         console.log("FOAMY DONE")
         Qt.quit()
@@ -594,8 +624,12 @@ def run_failed_start(host):
     stub.mkdir()
     qs = shutil.which("qs")
     (stub / "qs").symlink_to(qs)
-    # Neither busctl nor timeout is on PATH; the harness's omarchy stubs stay first.
-    r.env["PATH"] = f"{r.base / 'host-bin'}:{stub}"
+    # Neither busctl nor timeout is on PATH. The stand-in for
+    # omarchy-powerprofiles-set fails, as a broken apply does; it comes before
+    # the harness's stubs, which shadow every other omarchy command.
+    (stub / "omarchy-powerprofiles-set").write_text("#!/bin/sh\nexit 1\n")
+    (stub / "omarchy-powerprofiles-set").chmod(0o755)
+    r.env["PATH"] = f"{stub}:{r.base / 'host-bin'}"
     log = r.base / "busctl.log"
     active = r.base / "active"
     active.write_text("power-saver\n")
@@ -632,6 +666,9 @@ def run_failed_start(host):
         problems.append(f"one set-property for performance, got {sets}")
     if active.read_text() != "performance\n":
         problems.append(f"the stub daemon's profile: {active.read_text()!r}")
+    saved = r.base / "home/.local/state/omarchy/powerprofiles/ac"
+    if r.ok and (not saved.exists() or saved.read_text() != "power-saver\n"):
+        problems.append(f"the helper saved the AC default: {saved.read_text() if saved.exists() else 'no file'!r}")
     return finish(r, "foamy-power runtime (commands that can't start, then recovery)", problems)
 
 

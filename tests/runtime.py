@@ -10,7 +10,8 @@ width does not change between the overview and Settings, that the widget
 hides without a battery, that the bar reads its setting through the schema,
 that bar clicks and quick successive saves are queued on the inline and CLI
 paths, that the default-profile dropdowns follow the saved defaults after a
-pick (whose action reaches the native helper and its JSON reply), that
+pick (whose action reaches the native helper and its JSON reply) and show
+the saved default again at once when that save fails, that
 re-read sysfs facts are published once their reload completes, and that the
 popup keys reach Retry, Settings and the profiles.
 
@@ -18,7 +19,10 @@ A second run starts with only `qs` and the harness's omarchy stubs on PATH:
 a profile read or an action whose command can't start ends with an error
 instead of empty data. Then the test installs a working `busctl` stub and
 asks for a refresh over `qs ipc`; the widget recovers, and a profile picked
-with the keys goes through the real helper and shows as the active one.
+with the keys goes through the real helper and shows as the active one. Last,
+an AC default is picked whose save succeeds while `omarchy-powerprofiles-set`
+fails: the dropdown keeps the pick until the saved file is read and never
+shows the old default again.
 
 A third run loads the popup body alone and feeds it battery and profile
 states: the visible texts for discharging, charging, holding, several
@@ -235,6 +239,7 @@ ShellRoot {
       // The pick runs the helper through FoamyNative; the stub busctl refuses everything but the widget's read.
       waitThen(function() { return !service.busy && service.actionError !== "" }, 20000, "the helper replies", function() {
         if (!check(service.actionError === "busctl failed. Check the power service and permissions.", "helper replied through QML: " + service.actionError)) return
+        if (!check(dd.shownValue === "power-saver", "the dropdown shows the saved default again after the failed save: " + dd.shownValue)) return
         if (!check(lead.popup.contentWidth === shell.width0, "width stays " + shell.width0 + " in Settings, got " + lead.popup.contentWidth)) return
         step7()
       })
@@ -382,6 +387,33 @@ ShellRoot {
         if (service.actionError !== "") return shell.fail("the change reported an error: " + state())
         var shown = marked(body, [])
         if (JSON.stringify(shown) !== '["performance"]') return shell.fail("marked profile buttons: " + JSON.stringify(shown))
+        savedNotApplied()
+      })
+    })
+  }
+  function find(item, name) {
+    if (!item) return null
+    if (item.objectName === name) return item
+    var kids = item.children || []
+    for (var i = 0; i < kids.length; i++) { var hit = find(kids[i], name); if (hit) return hit }
+    return null
+  }
+  // The helper writes the AC default, then the stub omarchy-powerprofiles-set
+  // fails to apply it. The default was saved, so the dropdown must not fall
+  // back to the old one before the state file is read again.
+  function savedNotApplied() {
+    one.openSettings()
+    wait.waitFor(function() { return one.editingSettings && find(one.popup.bodyItem, "acDefault") !== null }, 10000, function(ok) {
+      if (!ok) return shell.fail("Settings never showed the AC dropdown")
+      var dd = find(one.popup.bodyItem, "acDefault")
+      if (dd.value !== "performance") return shell.fail("the AC default without a state file: " + dd.value)
+      var shownValues = []
+      dd.shownValueChanged.connect(function() { shownValues.push(dd.shownValue) })
+      dd.select("power-saver")
+      wait.waitFor(function() { return !service.busy && service.actionError !== "" && dd.value === "power-saver" }, 20000, function(ok) {
+        if (!ok) return shell.fail("the saved AC default never reached the dropdown: " + state() + ", value " + dd.value)
+        if (service.actionError !== "Default saved, but the active profile could not be applied. Try again.") return shell.fail("the helper's reply: " + state())
+        if (JSON.stringify(shownValues) !== '["power-saver"]') return shell.fail("the AC dropdown showed " + JSON.stringify(shownValues) + " after a default that was saved but not applied")
         one.close()
         console.log("FOAMY DONE")
         Qt.quit()
@@ -532,6 +564,16 @@ ShellRoot {
     check(dropdowns[0] && dropdowns[1] && !dropdowns[0].enabled && !dropdowns[1].enabled, "both default dropdowns are disabled without profiles")
     show({ editingSettings: true })
     check(dropdowns[0].enabled && dropdowns[1].enabled, "the default dropdowns are enabled with profiles")
+    // A failed default save gives the saved default back only on the
+    // dropdown whose pick failed, and never over a newer pick.
+    dropdowns[0].select("balanced")
+    check(dropdowns[0].shownValue === "balanced", "the AC pick shows while it is saved: " + dropdowns[0].shownValue)
+    view.defaultSaveFailed("battery", "balanced")
+    check(dropdowns[0].shownValue === "balanced", "a failed battery save leaves the AC pick: " + dropdowns[0].shownValue)
+    view.defaultSaveFailed("ac", "power-saver")
+    check(dropdowns[0].shownValue === "balanced", "a failed older AC pick leaves the newer one: " + dropdowns[0].shownValue)
+    view.defaultSaveFailed("ac", "balanced")
+    check(dropdowns[0].shownValue === "performance", "the failed AC pick gives way to the saved default: " + dropdowns[0].shownValue)
 
     if (!failed) console.log("FOAMY DONE")
     Qt.quit()
@@ -582,8 +624,12 @@ def run_failed_start(host):
     stub.mkdir()
     qs = shutil.which("qs")
     (stub / "qs").symlink_to(qs)
-    # Neither busctl nor timeout is on PATH; the harness's omarchy stubs stay first.
-    r.env["PATH"] = f"{r.base / 'host-bin'}:{stub}"
+    # Neither busctl nor timeout is on PATH. The stand-in for
+    # omarchy-powerprofiles-set fails, as a broken apply does; it comes before
+    # the harness's stubs, which shadow every other omarchy command.
+    (stub / "omarchy-powerprofiles-set").write_text("#!/bin/sh\nexit 1\n")
+    (stub / "omarchy-powerprofiles-set").chmod(0o755)
+    r.env["PATH"] = f"{stub}:{r.base / 'host-bin'}"
     log = r.base / "busctl.log"
     active = r.base / "active"
     active.write_text("power-saver\n")
@@ -620,6 +666,9 @@ def run_failed_start(host):
         problems.append(f"one set-property for performance, got {sets}")
     if active.read_text() != "performance\n":
         problems.append(f"the stub daemon's profile: {active.read_text()!r}")
+    saved = r.base / "home/.local/state/omarchy/powerprofiles/ac"
+    if r.ok and (not saved.exists() or saved.read_text() != "power-saver\n"):
+        problems.append(f"the helper saved the AC default: {saved.read_text() if saved.exists() else 'no file'!r}")
     return finish(r, "foamy-power runtime (commands that can't start, then recovery)", problems)
 
 

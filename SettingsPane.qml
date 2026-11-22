@@ -16,6 +16,15 @@ FoamySettingsPage {
   signal save(string key, var value)
   signal saveDefault(string source, string profile)
 
+  // A failed save leaves `defaults` unchanged, so the dropdown would keep the
+  // unsaved pick for its hold time. Only the dropdown whose pick failed shows
+  // the saved default again, and not when a newer pick is still on show.
+  function defaultSaveFailed(source, profile) {
+    var dropdown = source === "ac" ? acDropdown : source === "battery" ? batteryDropdown : null
+    if (dropdown && dropdown.pickedValue === profile)
+      dropdown.saveFailed()
+  }
+
   readonly property var profileOptions: profiles.map(function (p) {
     return {
       value: p,
@@ -50,6 +59,7 @@ FoamySettingsPage {
     title: FoamyI18n.t("Default power profiles")
     description: FoamyI18n.t("A profile selected from the main view lasts until the power source changes.")
     FoamyDropdown {
+      id: acDropdown
       objectName: "acDefault"
       width: parent.width
       compact: true
@@ -62,6 +72,7 @@ FoamySettingsPage {
       }
     }
     FoamyDropdown {
+      id: batteryDropdown
       objectName: "batteryDefault"
       width: parent.width
       compact: true

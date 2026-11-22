@@ -78,6 +78,9 @@ PanelKeyCatcher {
   function settingsClosed() {
     root.forceActiveFocus()
   }
+  function defaultSaveFailed(source, profile) {
+    settingsPage.defaultSaveFailed(source, profile)
+  }
   function activateCursor() {
     var i = cursor.index
     if (i >= 0 && i < profiles.length) {

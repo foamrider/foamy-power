@@ -43,17 +43,6 @@ PowerService.qml: missing-property: Member "loadedText" not found on type "FileV
 PowerService.qml: missing-property: Member "reload" not found on type "QObject" | reader.reload()
 PowerService.qml: missing-property: Member "threshold" not found on type "QObject" | threshold: reader.threshold,
 PowerService.qml: unqualified: Unqualified access | onUpdated: Qt.callLater(root.collectFacts)
-PowerView.qml: missing-property: Member "body" not found on type "QObject" | font.pixelSize: FoamyStyle.font.body
-PowerView.qml: missing-property: Member "bodySmall" not found on type "QObject" | font.pixelSize: FoamyStyle.font.bodySmall
-PowerView.qml: missing-property: Member "bodySmall" not found on type "QObject" | font.pixelSize: FoamyStyle.font.bodySmall
-PowerView.qml: missing-property: Member "bodySmall" not found on type "QObject" | font.pixelSize: FoamyStyle.font.bodySmall
-PowerView.qml: missing-property: Member "bodySmall" not found on type "QObject" | font.pixelSize: FoamyStyle.font.bodySmall
-PowerView.qml: missing-property: Member "bodySmall" not found on type "QObject" | font.pixelSize: FoamyStyle.font.bodySmall
-PowerView.qml: missing-property: Member "bodySmall" not found on type "QObject" | font.pixelSize: FoamyStyle.font.bodySmall
-PowerView.qml: missing-property: Member "displayLarge" not found on type "QObject" | font.pixelSize: FoamyStyle.font.displayLarge
-PowerView.qml: missing-property: Member "heading" not found on type "QObject" | font.pixelSize: FoamyStyle.font.heading
-PowerView.qml: missing-property: Member "heading" not found on type "QObject" | font.pixelSize: FoamyStyle.font.heading
-PowerView.qml: missing-property: Member "subtitle" not found on type "QObject" | font.pixelSize: FoamyStyle.font.subtitle
 PowerView.qml: unqualified: Unqualified access | Accessible.name: root.t(Model.profileLabel(modelData))
 PowerView.qml: unqualified: Unqualified access | hasCursor: cursor.at(index)
 PowerView.qml: unqualified: Unqualified access | onClicked: if (!root.busy)

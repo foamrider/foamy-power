@@ -322,12 +322,24 @@ class ProfileTests(Helper):
         self.assertTrue((cache / "action.lock").is_file())
         self.assertFalse((self.runtime / "foamy-power.lock").exists())
 
+    def test_lock_ignores_a_relative_cache_home(self):
+        # A relative value would put the lock under the helper's working directory.
+        env = {**self.env, "XDG_CACHE_HOME": "relcache"}
+        del env["XDG_RUNTIME_DIR"]
+        self.helper("set", "balanced", env=env)
+        self.assertFalse((self.base / "relcache").exists())
+        self.assertTrue((self.base / "home/.cache/foamy-power/action.lock").is_file())
+
     def test_lock_falls_back_to_the_cache_when_the_runtime_dir_is_not_private(self):
         # In a runtime dir that others can enter or write (a /tmp-like one),
         # another user could create the lock file first and block every change.
         shared = self.base / "shared"
         shared.mkdir()
+        # A link's target could change between the check and the open.
+        link = self.base / "runtime-link"
+        link.symlink_to(self.runtime)
         for name, runtime, mode in [
+            ("a link to a private directory", link, None),
             ("readable by others", shared, 0o755),
             ("writable by all, sticky", shared, 0o1777),
             ("owned by root", Path("/"), None),

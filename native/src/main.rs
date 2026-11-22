@@ -47,7 +47,7 @@
 //!    when `XDG_RUNTIME_DIR` is an absolute path to a directory (not a
 //!    symlink) owned by this user and closed to everyone else, otherwise
 //!    `${XDG_CACHE_HOME:-$HOME/.cache}/foamy-power/action.lock` (directory
-//!    created 0700). Held: `BUSY`. Cannot open: `STATE_WRITE_FAILED`. The
+//!    created 0700; a relative `XDG_CACHE_HOME` counts as unset). Held: `BUSY`. Cannot open: `STATE_WRITE_FAILED`. The
 //!    lock never lives in Omarchy's state directory.
 //! 2. Read the profiles: `busctl --system --json=short get-property
 //!    net.hadess.PowerProfiles /net/hadess/PowerProfiles
@@ -408,8 +408,13 @@ fn lock_location(env: Env) -> Result<(PathBuf, Option<PathBuf>), Failure> {
     {
         return Ok((runtime.join("foamy-power.lock"), None));
     }
-    let cache = match env("XDG_CACHE_HOME") {
-        Some(cache) => PathBuf::from(cache),
+    // The spec says to ignore a relative XDG_CACHE_HOME; it would put the
+    // lock under the widget's working directory.
+    let cache = match env("XDG_CACHE_HOME")
+        .map(PathBuf::from)
+        .filter(|cache| cache.is_absolute())
+    {
+        Some(cache) => cache,
         None => home(env)?.join(".cache"),
     };
     let dir = cache.join("foamy-power");
@@ -688,11 +693,23 @@ mod tests {
         // could create the lock file there first.
         in_cache("/");
         in_cache(".");
+        // A link's target could change between the check and the open.
+        let link = dir.0.join("link");
+        std::os::unix::fs::symlink(&dir.0, &link).unwrap();
+        in_cache(link.to_str().unwrap());
         std::fs::set_permissions(&dir.0, std::fs::Permissions::from_mode(0o755)).unwrap();
         in_cache(runtime);
         assert_eq!(
             lock_location(&env_of(&[("HOME", "/h")])).unwrap().0,
             PathBuf::from("/h/.cache/foamy-power/action.lock")
+        );
+        // A relative cache home would put the lock under the working directory.
+        assert_eq!(
+            lock_location(&env_of(&[("XDG_CACHE_HOME", "relcache"), ("HOME", "/h")])).unwrap(),
+            (
+                PathBuf::from("/h/.cache/foamy-power/action.lock"),
+                Some(PathBuf::from("/h/.cache/foamy-power"))
+            )
         );
     }
 }

@@ -42,8 +42,11 @@ function literalKeys(source) {
     let end = start;
     for (; end < source.length; end++) {
       const c = source[end];
-      if (c === '"') end = source.indexOf('"', end + 1);
-      else if (c === '(' || c === '[') depth++;
+      if (c === '"') {
+        end = source.indexOf('"', end + 1);
+        // -1 would restart the scan at the start of the file and never end.
+        if (end < 0) throw new Error(`unterminated string after t( at ${call.index}`);
+      } else if (c === '(' || c === '[') depth++;
       else if ((c === ')' || c === ']') && depth-- === 0) break;
       else if (c === ',' && depth === 0) break;
     }

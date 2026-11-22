@@ -322,6 +322,28 @@ class ProfileTests(Helper):
         self.assertTrue((cache / "action.lock").is_file())
         self.assertFalse((self.runtime / "foamy-power.lock").exists())
 
+    def test_lock_falls_back_to_the_cache_when_the_runtime_dir_is_not_private(self):
+        # In a runtime dir that others can enter or write (a /tmp-like one),
+        # another user could create the lock file first and block every change.
+        shared = self.base / "shared"
+        shared.mkdir()
+        for name, runtime, mode in [
+            ("readable by others", shared, 0o755),
+            ("writable by all, sticky", shared, 0o1777),
+            ("owned by root", Path("/"), None),
+            # Relative to the helper's working directory, where self.runtime is.
+            ("relative", Path("runtime"), None),
+        ]:
+            with self.subTest(name):
+                if mode is not None:
+                    shared.chmod(mode)
+                cache = self.base / "cache/foamy-power"
+                shutil.rmtree(cache, ignore_errors=True)
+                self.helper("set", "balanced", env={**self.env, "XDG_RUNTIME_DIR": str(runtime)})
+                self.assertTrue((cache / "action.lock").is_file())
+                self.assertEqual(sorted(shared.iterdir()), [])
+                self.assertFalse((self.runtime / "foamy-power.lock").exists())
+
     def test_default_creates_missing_state_directory(self):
         nested = self.state / "fresh"
         self.helper("default", "ac", "balanced", env={**self.env, "OMARCHY_POWERPROFILES_STATE_DIR": str(nested)})

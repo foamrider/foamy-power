@@ -12,9 +12,9 @@ How the lists are made:
 
 ## `foamy-power-helper`
 
-- `bin/aarch64/foamy-power-helper`: sha256 `679a6b82e931070529dcde4bc87a980fbf8a8e8a0f9313f4e205df9f3b793ff5`
-- `bin/x86_64/foamy-power-helper`: sha256 `1032668dd6931418ea0c28da753b5d1a6003471b5e1c6b81d5ed90b9c5b7dcc7`
-- `native/native.pin`: source `6d4f4b7ab9e4ef7ef57a7e5930466d96bf9abd641dc9cda7b70af68925aaadb0`, toolchain 1.99.1
+- `bin/aarch64/foamy-power-helper`: sha256 `0d15a24db639839e3bcbc81d0ee862327c86e1c89016555e43de927b92154d43`
+- `bin/x86_64/foamy-power-helper`: sha256 `f8d63845f27cfbf801928685d444cc6c09b62e4e862edd1327727248982eff9d`
+- `native/native.pin`: source `007b6a7e4861b003a8ea3d0de3200c4bca34fdcd233908332330185f3232c79e`, toolchain 1.99.1
 
 ### Crates linked into `foamy-power-helper`
 

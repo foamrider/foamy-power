@@ -102,6 +102,10 @@ test('busctl profile replies', () => {
     `${line('s','performance')}\n${list(['balanced'])}`,
     `${line('s',1)}\n${list(['balanced'])}`,
     line('s','balanced'),
+    // One entry without a profile name spoils the reply, as for the helper:
+    // the popup must not offer profiles that every action then refuses.
+    ...[{},{Driver:{type:'s',data:'x'}},{Profile:{type:'s'}},{Profile:'balanced'},null,'balanced'].map(
+      entry=>`${line('s','balanced')}\n${line('aa{sv}',[{Profile:{type:'s',data:'balanced'}},entry])}`),
   ]) assert.throws(()=>Model.parseProfiles(bad),undefined,JSON.stringify(bad))
   assert.deepEqual(Model.availableProfiles(false),['power-saver','balanced'])
 })

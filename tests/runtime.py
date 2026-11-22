@@ -17,8 +17,12 @@ popup keys reach Retry, Settings and the profiles.
 
 A second run starts with only `qs` and the harness's omarchy stubs on PATH:
 a profile read or an action whose command can't start ends with an error
-instead of empty data. Then the test installs a working `busctl` stub and
-asks for a refresh over `qs ipc`; the widget recovers, and a profile picked
+instead of empty data. Then the test installs the missing commands one at a
+time, each followed by a refresh over `qs ipc`. With a working `busctl` stub
+the profiles are read; an AC default picked then can't start (no `timeout`, so
+no JSON reply), and one picked after `timeout` is installed ends with exit
+127 (no `bash`). After each failed save the dropdown shows the saved default
+again at once. With `bash` too, the widget recovers, and a profile picked
 with the keys goes through the real helper and shows as the active one. Last,
 an AC default is picked whose save succeeds while `omarchy-powerprofiles-set`
 fails: the dropdown keeps the pick until the saved file is read and never
@@ -321,7 +325,10 @@ ShellRoot {
 
 # Neither `busctl` nor `timeout` can start at first: Quickshell then emits no
 # exited(), only running -> false. Both must still end, with an error. Then
-# the test installs working commands and the widget must recover.
+# the test installs the commands one at a time. After a default save that
+# fails because no JSON reply comes, or because the helper can't run (exit
+# 127), the dropdown must show the saved default again at once. With all
+# commands installed, the widget must recover.
 FAILED_START = r"""import QtQuick
 import Quickshell
 import qs.Ui
@@ -361,12 +368,53 @@ ShellRoot {
     wait.waitFor(function() { return service.actionError !== "" }, 10000, function(ok) {
       if (!ok) return shell.fail("the action that couldn't start never ended: " + state())
       if (service.busy || service.actionError !== "Power action failed. Try again.") return shell.fail("action that couldn't start: " + state())
-      // The test now installs busctl and asks for a refresh over IPC.
-      console.log("FOAMY PHASE commands-missing")
-      wait.waitFor(function() { return service.profiles.length === 3 && service.profilesError === "" }, 30000, function(ok) {
-        if (!ok) return shell.fail("no recovery after an IPC refresh: " + state())
-        recovered()
+      install("busctl", failedDefaults)
+    })
+  }
+  // Asks the test to put `name` on PATH. The test then refreshes over IPC,
+  // which reads the profiles and clears the action error.
+  function install(name, next) {
+    console.log("FOAMY PHASE install " + name)
+    wait.waitFor(function() { return service.profiles.length === 3 && service.profilesError === "" && service.actionError === "" }, 30000, function(ok) {
+      if (!ok) return shell.fail("no recovery after installing " + name + " and an IPC refresh: " + state())
+      next()
+    })
+  }
+  // With the profiles known, the default dropdowns can be used. Two AC
+  // default saves fail: without `timeout` the save can't start and no JSON
+  // reply comes; with `timeout` but no `bash` it exits 127.
+  function failedDefaults() {
+    one.openSettings()
+    wait.waitFor(function() { return one.editingSettings && find(one.popup.bodyItem, "acDefault") !== null }, 10000, function(ok) {
+      if (!ok) return shell.fail("Settings never showed the AC dropdown")
+      var dd = find(one.popup.bodyItem, "acDefault")
+      // Longer than the run, so only the failed save can end a pick before the checks.
+      dd.pickHoldMs = 600000
+      pickFails(dd, "balanced", "Power action failed. Try again.", "a default save that couldn't start", function() {
+        install("timeout", function() {
+          pickFails(dd, "power-saver", "This plugin's helper isn't available for this CPU.", "a default save whose helper couldn't run", function() {
+            // The keys in recovered() work on the overview.
+            one.closeSettings()
+            install("bash", recovered)
+          })
+        })
       })
+    })
+  }
+  // Picks `profile` on the AC dropdown, and the save fails with `error`. The
+  // dropdown must show the saved default again as soon as the error shows.
+  function pickFails(dd, profile, error, what, next) {
+    var saved = dd.value
+    var shownValues = []
+    var record = function() { shownValues.push(dd.shownValue) }
+    dd.shownValueChanged.connect(record)
+    dd.select(profile)
+    wait.waitFor(function() { return !service.busy && service.actionError !== "" }, 10000, function(ok) {
+      dd.shownValueChanged.disconnect(record)
+      if (!ok) return shell.fail(what + " never ended: " + state())
+      if (service.actionError !== error) return shell.fail(what + ": " + state())
+      if (JSON.stringify(shownValues) !== JSON.stringify([profile, saved])) return shell.fail("the AC dropdown showed " + JSON.stringify(shownValues) + " after " + what + ", not the saved default " + saved + " again")
+      next()
     })
   }
   function recovered() {
@@ -624,7 +672,7 @@ def run_failed_start(host):
     stub.mkdir()
     qs = shutil.which("qs")
     (stub / "qs").symlink_to(qs)
-    # Neither busctl nor timeout is on PATH. The stand-in for
+    # busctl, timeout and bash are not on PATH. The stand-in for
     # omarchy-powerprofiles-set fails, as a broken apply does; it comes before
     # the harness's stubs, which shadow every other omarchy command.
     (stub / "omarchy-powerprofiles-set").write_text("#!/bin/sh\nexit 1\n")
@@ -637,10 +685,15 @@ def run_failed_start(host):
     problems = []
     r.start()
     try:
-        if r.wait_for_log("FOAMY PHASE commands-missing", 30):
-            (stub / "busctl").write_text(WORKING_BUSCTL)
-            (stub / "busctl").chmod(0o755)
-            for name in ("timeout", "bash"):
+        # The scene asks for one command at a time.
+        for name in ("busctl", "timeout", "bash"):
+            if not r.wait_for_log(f"FOAMY PHASE install {name}", 30):
+                problems.append(f"the scene never asked for {name}")
+                break
+            if name == "busctl":
+                (stub / "busctl").write_text(WORKING_BUSCTL)
+                (stub / "busctl").chmod(0o755)
+            else:
                 (stub / name).symlink_to(shutil.which(name))
             # The plugin's own IPC, as a user runs it, in the run's isolated runtime dir.
             reply = subprocess.run(
@@ -654,9 +707,9 @@ def run_failed_start(host):
                 problems.append(
                     f"qs ipc call {PLUGIN_ID} refresh: exit {reply.returncode} {reply.stdout}{reply.stderr}"
                 )
-            r.wait(60)
         else:
-            problems.append("the scene never reported the commands that couldn't start")
+            # Every command is installed: the scene ends by itself.
+            r.wait(60)
     finally:
         r.stop()
     r.ok = "FOAMY DONE" in r.log and not r.failures()

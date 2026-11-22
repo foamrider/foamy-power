@@ -148,6 +148,7 @@ Panel {
     open: root.opened
     body: Component {
       PowerView {
+        id: view
         battery: PowerService.battery
         ready: PowerService.ready
         profiles: PowerService.profiles
@@ -177,6 +178,13 @@ Panel {
           root.savePreference(key, value)
         }
         onRetryRequested: root.retry()
+
+        Connections {
+          target: PowerService
+          function onDefaultFailed(source, profile) {
+            view.defaultSaveFailed(source, profile)
+          }
+        }
       }
     }
   }

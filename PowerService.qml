@@ -161,15 +161,26 @@ QtObject {
     runAction(["default", source, profile])
   }
 
+  // A failed default save leaves `defaults` as it was; the settings page
+  // needs to know which pick failed to show the saved default again.
+  signal defaultFailed(string source, string profile)
+  property var actionArgs: []
+
   function runAction(args) {
     if (actionProcess.running)
       return
     actionError = ""
+    actionArgs = args
     actionProcess.command = ["timeout", "--kill-after=1s", "30s"].concat(FoamyNative.command(pluginDir, "foamy-power-helper", args))
     actionInFlight = true
     actionProcess.running = true
   }
 
+  function failAction(message) {
+    actionError = message
+    if (actionArgs[0] === "default")
+      defaultFailed(actionArgs[1], actionArgs[2])
+  }
   // Each action ends here once, like finishProbe: a wrapper that couldn't
   // start emits no exited(), only running -> false, and must still fail.
   function finishAction(code, text) {
@@ -178,16 +189,19 @@ QtObject {
     actionInFlight = false
     if (FoamyNative.unavailable(code)) {
       // No helper for this CPU (or not executable): say so; actions only run on request, never retried.
-      actionError = FoamyNative.UNAVAILABLE_TEXT
+      failAction(FoamyNative.UNAVAILABLE_TEXT)
       return
     }
+    var failure = ""
     try {
       var response = JSON.parse(text)
       if (code !== 0 || response.ok !== true)
-        actionError = response.error && typeof response.error.message === "string" ? response.error.message : "Power action failed. Try again."
+        failure = response.error && typeof response.error.message === "string" ? response.error.message : "Power action failed. Try again."
     } catch (error) {
-      actionError = "Power action failed. Try again."
+      failure = "Power action failed. Try again."
     }
+    if (failure !== "")
+      failAction(failure)
     acFile.reload()
     batteryFile.reload()
     Qt.callLater(refreshProfiles)

@@ -409,9 +409,9 @@ ShellRoot {
   FloatingWindow {
     implicitWidth: 1920; implicitHeight: 1080
     ScreenSim { }
+    // Starts with its own defaults (no battery yet), as a direct use does.
     Plugin.PowerView {
       id: view
-      battery: ({ present: false })
       width: 420
       height: 1000
       onProfileRequested: function(profile) { shell.requested = shell.requested.concat([profile]) }
@@ -494,6 +494,10 @@ ShellRoot {
     t = show({ battery: { present: false } })
     check(count(t, "No battery detected") === 1, "no battery: \"No battery detected\" once: " + JSON.stringify(t))
     shows("no battery", t, profileLabels, ["Battery details", "Full capacity"])
+    // The view's default battery, null, reads as no battery too.
+    t = show({ battery: null })
+    check(count(t, "No battery detected") === 1, "battery null: \"No battery detected\" once: " + JSON.stringify(t))
+    shows("battery null", t, profileLabels, ["Battery details", "Full capacity"])
 
     t = show({ battery: { present: false }, ready: false })
     check(count(t, "Reading battery…") === 1, "loading: \"Reading battery…\" once: " + JSON.stringify(t))

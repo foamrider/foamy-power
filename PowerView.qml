@@ -248,7 +248,7 @@ PanelKeyCatcher {
             Label {
               visible: root.flowing
               width: parent.width
-              text: root.measure(root.battery.rate, "%1 W")
+              text: root.flowing ? root.measure(root.battery.rate, "%1 W") : ""
               color: FoamyPalette.secondaryText
             }
           }

@@ -13,7 +13,9 @@ paths, that the default-profile dropdowns follow the saved defaults after a
 pick (whose action reaches the native helper and its JSON reply) and show
 the saved default again at once when that save fails, that
 re-read sysfs facts are published once their reload completes, and that the
-popup keys reach Retry, Settings and the profiles.
+popup keys reach Retry, Settings and the profiles. Real Esc presses through
+the host's panel close the popup after it was closed on Settings and opened
+again, and on Settings go back, so that the next Esc closes the popup.
 
 A second run starts with only `qs` and the harness's omarchy stubs on PATH:
 a profile read or an action whose command can't start ends with an error
@@ -66,6 +68,7 @@ WIDGET_READ = f"--json=short get-property {PPD} ActiveProfile Profiles"
 HELPER_READ = f"--system {WIDGET_READ}"
 
 SHELL = r"""import QtQuick
+import QtTest
 import Quickshell
 import Quickshell.Io
 import qs.Commons
@@ -117,12 +120,27 @@ ShellRoot {
     for (var i = 0; i < kids.length; i++) { var hit = shownText(kids[i], text); if (hit) return hit }
     return null
   }
+  // A real Esc press: QtTest sends it to the focused window, the open popup.
+  function esc() { ev.keyClick(Qt.Key_Escape, Qt.NoModifier, -1) }
+  // Where the keys are in the leader's popup (its active focus).
+  function keysAt() {
+    var body = lead.popup.bodyItem
+    var window = body ? body.Window.window : null
+    return window ? window.activeFocusItem : null
+  }
+  // The leader's settings page: the AC dropdown's ancestor with a Back button.
+  function settingsPage() {
+    for (var at = find(lead.popup.bodyItem, "acDefault"); at; at = at.parent)
+      if (at.backTarget !== undefined) return at
+    return null
+  }
 
   FloatingWindow {
     implicitWidth: 1920; implicitHeight: 1080
     ScreenSim { id: sim }
     Plugin.Panel { id: one; x: 1400; y: 4; width: 30; height: 26 }
     Plugin.Panel { id: two; x: 1440; y: 4; width: 30; height: 26 }
+    Item { TestEvent { id: ev } }
   }
 
   MockBar {
@@ -177,16 +195,26 @@ ShellRoot {
     })
   }
 
+  // The popup closes on Settings while its Back button has the keys and opens
+  // again: the panel's key catcher has them, and a real Esc closes the popup.
   function step3() {
-    if (!call("close")) return
-    waitThen(function() { return !lead.opened && !lead.editingSettings }, 10000, "IPC close closes the popup and leaves Settings", function() {
-      if (!call("toggle")) return
-      waitThen(function() { return lead.opened && !lead.editingSettings && lead.popup.bodyItem !== null }, 10000, "IPC toggle opens the overview", function() {
-        if (!check(lead.popup.contentWidth === shell.width0, "width " + shell.width0 + " in Settings, " + lead.popup.contentWidth + " on the overview")) return
+    waitThen(function() { return keysAt() === settingsPage().backTarget }, 10000, "Settings' Back button has the keys", function() {
+      if (!call("close")) return
+      waitThen(function() { return !lead.opened && !lead.editingSettings }, 10000, "IPC close closes the popup and leaves Settings", function() {
         if (!call("toggle")) return
-        waitThen(function() { return !lead.opened }, 10000, "IPC toggle closes the popup", function() {
-          if (!call("open")) return
-          waitThen(function() { return lead.opened }, 10000, "IPC open opens the popup", step4)
+        waitThen(function() { return lead.opened && !lead.editingSettings && keysAt() === lead.popup.bodyItem }, 10000, "IPC toggle opens the overview with the keys on the panel's key catcher", function() {
+          if (!check(lead.popup.contentWidth === shell.width0, "width " + shell.width0 + " in Settings, " + lead.popup.contentWidth + " on the overview")) return
+          esc()
+          waitThen(function() { return !lead.opened }, 10000, "Esc closes the popup that was closed on Settings", function() {
+            if (!call("toggle")) return
+            waitThen(function() { return lead.opened }, 10000, "IPC toggle opens the popup", function() {
+              if (!call("toggle")) return
+              waitThen(function() { return !lead.opened }, 10000, "IPC toggle closes the popup", function() {
+                if (!call("open")) return
+                waitThen(function() { return lead.opened }, 10000, "IPC open opens the popup", step4)
+              })
+            })
+          })
         })
       })
     })
@@ -306,10 +334,22 @@ ShellRoot {
     waitThen(function() { return !service.probe.running && !service.probePending }, 10000, "earlier profile reads end", function() {
       var n = reads()
       if (!call("refresh")) return
-      waitThen(function() { return reads() > n }, 10000, "IPC refresh reads the profiles", function() {
-        lead.closeSettings(); lead.close()
-        console.log("FOAMY DONE")
-        Qt.quit()
+      waitThen(function() { return reads() > n }, 10000, "IPC refresh reads the profiles", step10)
+    })
+  }
+
+  // Real Esc presses on Settings (opened with S): the first goes back, the
+  // panel's key catcher has the keys again, and the next closes the popup.
+  function step10() {
+    waitThen(function() { return keysAt() === settingsPage().backTarget }, 10000, "Settings' Back button has the keys", function() {
+      esc()
+      if (!check(!lead.editingSettings && lead.opened, "Esc on Settings goes back and leaves the popup open")) return
+      waitThen(function() { return keysAt() === lead.popup.bodyItem }, 10000, "the panel's key catcher has the keys after Esc went back from Settings", function() {
+        esc()
+        waitThen(function() { return !lead.opened }, 10000, "the next Esc closes the popup", function() {
+          console.log("FOAMY DONE")
+          Qt.quit()
+        })
       })
     })
   }

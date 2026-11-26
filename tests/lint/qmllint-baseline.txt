@@ -12,7 +12,6 @@ Panel.qml: missing-property: Member "iconSlot" not found on type "QObject" | fix
 Panel.qml: missing-property: Member "panelOpened" not found on type "QQuickItem" | popup.bodyItem.panelOpened()
 Panel.qml: missing-property: Member "position" not found on type "QObject" | readonly property bool vertical: bar && (bar.position === "left" || bar.position === "right")
 Panel.qml: missing-property: Member "position" not found on type "QObject" | readonly property bool vertical: bar && (bar.position === "left" || bar.position === "right")
-Panel.qml: missing-property: Member "settingsClosed" not found on type "QQuickItem" | popup.bodyItem.settingsClosed()
 Panel.qml: missing-property: Member "settingsOpened" not found on type "QQuickItem" | popup.bodyItem.settingsOpened()
 Panel.qml: unqualified: Unqualified access | editingSettings: root.editingSettings
 Panel.qml: unqualified: Unqualified access | error: root.errors

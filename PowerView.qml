@@ -75,9 +75,6 @@ PanelKeyCatcher {
     settingsPage.resetScroll()
     settingsPage.focusBack()
   }
-  function settingsClosed() {
-    root.forceActiveFocus()
-  }
   function defaultSaveFailed(source, profile) {
     settingsPage.defaultSaveFailed(source, profile)
   }

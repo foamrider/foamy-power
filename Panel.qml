@@ -53,17 +53,14 @@ Panel {
     })
 
   // Settings page state: lands on Settings even when the popup was closed,
-  // resets only when the popup closes.
+  // resets only when the popup closes. When the page hides, FoamyPopup gives
+  // the keys it had back to the popup body.
   FoamySettingsState {
     id: settingsState
     panel: root
     onShown: Qt.callLater(function () {
       if (popup.bodyItem)
         popup.bodyItem.settingsOpened()
-    })
-    onHidden: Qt.callLater(function () {
-      if (popup.bodyItem)
-        popup.bodyItem.settingsClosed()
     })
   }
   function openSettings() {

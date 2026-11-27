@@ -1,3 +1,5 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Controls as Controls
 import QtQuick.Layouts
@@ -283,6 +285,7 @@ PanelKeyCatcher {
                 bordered: true
                 current: selected
                 hasCursor: cursor.at(index)
+                byKeys: cursor.byKeys
                 opacity: root.busy ? FoamyStyle.disabledOpacity : 1
                 onHovered: cursor.hover(index)
                 onClicked: if (!root.busy)
@@ -376,6 +379,7 @@ PanelKeyCatcher {
             iconName: "refresh-cw"
             foreground: FoamyPalette.secondaryText
             hasCursor: cursor.at(root.retryStop)
+            cursorByKeys: cursor.byKeys
             enabled: !root.busy
             onHoveredChanged: if (hovered)
               cursor.hover(root.retryStop)

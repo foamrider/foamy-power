@@ -1,3 +1,5 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Controls as Controls
 import QtQuick.Layouts
@@ -177,6 +179,7 @@ PanelKeyCatcher {
         title: root.t("Power")
         meta: root.present ? root.measure(root.battery.percentage, "%1%") + " · " + root.statusText : root.statusText
         settingsHasCursor: cursor.at(root.settingsStop)
+        cursorByKeys: cursor.byKeys
         onSettingsClicked: root.settingsRequested()
         onSettingsHovered: function (hovered) {
           if (hovered)
@@ -283,6 +286,7 @@ PanelKeyCatcher {
                 bordered: true
                 current: selected
                 hasCursor: cursor.at(index)
+                byKeys: cursor.byKeys
                 opacity: root.busy ? FoamyStyle.disabledOpacity : 1
                 onHovered: cursor.hover(index)
                 onClicked: if (!root.busy)
@@ -376,6 +380,7 @@ PanelKeyCatcher {
             iconName: "refresh-cw"
             foreground: FoamyPalette.secondaryText
             hasCursor: cursor.at(root.retryStop)
+            cursorByKeys: cursor.byKeys
             enabled: !root.busy
             onHoveredChanged: if (hovered)
               cursor.hover(root.retryStop)

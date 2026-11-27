@@ -33,7 +33,9 @@ shows the old default again.
 A third run loads the popup body alone and feeds it battery and profile
 states: the visible texts for discharging, charging, holding, several
 batteries, no battery and loading, the unavailable profiles with Retry, the
-marked profile button and its clicks, and the settings toggles and dropdowns.
+marked profile button and its clicks, the keys' accent border on the
+profile, Retry or Settings the keys reach and none after the pointer or
+on opening again, and the settings toggles and dropdowns.
 Its theme has a dim red: the unavailable profiles' error reads at 4.5:1.
 
   python3 tests/runtime.py
@@ -557,6 +559,16 @@ ShellRoot {
     for (var child of item.children) walkAll(child, keep, found)
     return found
   }
+  // What draws the keys' accent border: a profile (by name) or an action
+  // (by label, else its icon).
+  function keysBorders() {
+    var accent = Kit.FoamyPalette.accent
+    return JSON.stringify(walkAll(view, function(item) {
+      if (item.byKeys !== undefined && item.borderSpec !== undefined)
+        return item.hasCursor && item.borderTop > 0 && Qt.colorEqual(item.borderSpec.color, accent)
+      return item.cursorByKeys !== undefined && item.border !== undefined && item.border.width > 0
+    }, []).map(function(item) { return item.modelData || item.label || item.iconName }))
+  }
   function profileButtons() {
     return walkAll(view, function(item) { return typeof item.modelData === "string" && typeof item.selected === "boolean" }, [])
   }
@@ -646,6 +658,28 @@ ShellRoot {
     view.busy = true
     buttons[1].clicked()
     check(shell.requested.length === 1, "no request while an action runs: " + JSON.stringify(shell.requested))
+    // The keys' cursor draws an accent border on the profile or Retry it
+    // reaches; the pointer's cursor draws none.
+    show({ activeProfile: "performance" })
+    view.panelOpened()
+    buttons = profileButtons()
+    check(keysBorders() === "[]", "no keys' border on open: " + keysBorders())
+    view.moveRequested(0, 1)
+    view.moveRequested(0, 1)
+    check(keysBorders() === '["balanced"]', "Down twice: the keys' border on Balanced: " + keysBorders())
+    // Opened again, the popup shows no keys' border until a key moves.
+    view.panelOpened()
+    check(keysBorders() === "[]", "opened again after the keys: no keys' border: " + keysBorders())
+    view.moveRequested(0, 1)
+    view.moveRequested(0, 1)
+    buttons[2].hovered()
+    check(buttons[2].hasCursor && keysBorders() === "[]", "the pointer on Performance: no keys' border: " + keysBorders())
+    show({ activeProfile: "performance", error: "x" })
+    view.panelOpened()
+    for (var down = 0; down < 4; down++) view.moveRequested(0, 1)
+    check(keysBorders() === '["Retry"]', "Down to Retry: the keys' border there: " + keysBorders())
+    view.moveRequested(0, 1)
+    check(keysBorders() === '["settings"]', "Down to Settings: the keys' border there: " + keysBorders())
 
     show({ editingSettings: true, settings: { showPercentage: "true" } })
     var main = toggle("Show percentage in the bar"), low = toggle("Show only when battery is low")

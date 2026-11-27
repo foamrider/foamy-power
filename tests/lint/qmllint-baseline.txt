@@ -42,14 +42,6 @@ PowerService.qml: missing-property: Member "loadedText" not found on type "FileV
 PowerService.qml: missing-property: Member "reload" not found on type "QObject" | reader.reload()
 PowerService.qml: missing-property: Member "threshold" not found on type "QObject" | threshold: reader.threshold,
 PowerService.qml: unqualified: Unqualified access | onUpdated: Qt.callLater(root.collectFacts)
-PowerView.qml: unqualified: Unqualified access | Accessible.name: root.t(Model.profileLabel(modelData))
-PowerView.qml: unqualified: Unqualified access | hasCursor: cursor.at(index)
-PowerView.qml: unqualified: Unqualified access | onClicked: if (!root.busy)
-PowerView.qml: unqualified: Unqualified access | onHovered: cursor.hover(index)
-PowerView.qml: unqualified: Unqualified access | opacity: root.busy ? FoamyStyle.disabledOpacity : 1
-PowerView.qml: unqualified: Unqualified access | readonly property bool selected: root.activeProfile === modelData
-PowerView.qml: unqualified: Unqualified access | root.profileRequested(modelData)
-PowerView.qml: unqualified: Unqualified access | text: root.t(Model.profileLabel(profileButton.modelData))
 preview/Preview.qml: missing-property: Member "background" not found on type "QObject" | color: Commons.Color.bar.background
 preview/Preview.qml: missing-property: Member "text" not found on type "QObject" | foreground: Commons.Color.bar.text
 preview/Preview.qml: unqualified: Unqualified access | activeProfile: preview.noProfiles ? "" : "balanced"

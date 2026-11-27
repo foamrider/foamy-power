@@ -179,6 +179,7 @@ PanelKeyCatcher {
         title: root.t("Power")
         meta: root.present ? root.measure(root.battery.percentage, "%1%") + " · " + root.statusText : root.statusText
         settingsHasCursor: cursor.at(root.settingsStop)
+        cursorByKeys: cursor.byKeys
         onSettingsClicked: root.settingsRequested()
         onSettingsHovered: function (hovered) {
           if (hovered)

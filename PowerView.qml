@@ -2,7 +2,6 @@ import QtQuick
 import QtQuick.Controls as Controls
 import QtQuick.Layouts
 import qs.Commons
-import qs.Commons as Commons
 import qs.Ui
 import "kit"
 import "Model.js" as Model
@@ -367,7 +366,7 @@ PanelKeyCatcher {
           Label {
             Layout.fillWidth: true
             text: root.error
-            color: Commons.Color.urgent
+            color: FoamyPalette.onSurface(FoamyPalette.error)
             font.pixelSize: FoamyStyle.font.bodySmall
             Accessible.role: Accessible.AlertMessage
             Accessible.name: text

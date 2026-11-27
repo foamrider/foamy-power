@@ -34,6 +34,7 @@ A third run loads the popup body alone and feeds it battery and profile
 states: the visible texts for discharging, charging, holding, several
 batteries, no battery and loading, the unavailable profiles with Retry, the
 marked profile button and its clicks, and the settings toggles and dropdowns.
+Its theme has a dim red: the unavailable profiles' error reads at 4.5:1.
 
   python3 tests/runtime.py
 
@@ -518,6 +519,7 @@ import Quickshell
 import qs.Ui
 import "harness"
 import "plugin" as Plugin
+import "plugin/kit" as Kit
 
 ShellRoot {
   id: shell
@@ -626,6 +628,13 @@ ShellRoot {
     var error = "Power profiles are unavailable. Check power-profiles-daemon."
     t = show({ profiles: [], activeProfile: "", error: error })
     shows("profiles unavailable", t, ["Unavailable", error, "Retry"], profileLabels)
+    // The run's theme has a dim red: the error line still reads on the popup.
+    var palette = Kit.FoamyPalette
+    var line = walkAll(view, function(item) { return item.text === error && item.color !== undefined }, [])[0]
+    check(palette.contrastRatio(palette.error, palette.background) < 4.5, "the theme's red is dim: " + palette.error)
+    check(line && palette.contrastRatio(line.color, palette.background) >= 4.5,
+      "profiles unavailable: the error reads on the popup: " + (line && line.color) + " at "
+      + (line && palette.contrastRatio(line.color, palette.background).toFixed(2)) + ":1")
 
     show({ activeProfile: "performance" })
     var buttons = profileButtons()
@@ -810,7 +819,9 @@ def run(host):
 
 
 def run_view(host):
-    r = harness.Run(host, VIEW, plugin=plugin, prefix=f"foamy-power-view-{host}-")
+    # A dark theme with a dim red, for the error line's contrast check.
+    dim_red = kit / "tests/fixtures/themes/dim-red.toml"
+    r = harness.Run(host, VIEW, plugin=plugin, prefix=f"foamy-power-view-{host}-", theme=dim_red)
     return finish(r.run(timeout=40), "foamy-power runtime (what the popup shows)")
 
 

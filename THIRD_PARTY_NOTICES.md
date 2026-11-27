@@ -12,9 +12,9 @@ How the lists are made:
 
 ## `foamy-power-helper`
 
-- `bin/aarch64/foamy-power-helper`: sha256 `3cb5cc00b2df84604b5235cbfc7fd36e490973505b26a17ae2a664642045573c`
-- `bin/x86_64/foamy-power-helper`: sha256 `cbf570545b4757da214188a892e84c1e14470e63d63e4f41a4dd86345046a765`
-- `native/native.pin`: source `2c262ed25f185fe1f82d028286f21069c675a614ca7fa80da501f98b3057f9b7`, toolchain 1.99.1
+- `bin/aarch64/foamy-power-helper`: sha256 `8a4c939519c6c46056b19ef6cda352233009ee8341169c72d84f761009822601`
+- `bin/x86_64/foamy-power-helper`: sha256 `b582f56dd7f29a8f49df181015b6cf50209c1e02e279d71c705ad334d47d8263`
+- `native/native.pin`: source `a8c79cc1741f1239f5fe3cb51a2464b3fb86163bea935e573d2c729786706808`, toolchain 1.99.1
 
 ### Crates linked into `foamy-power-helper`
 
@@ -34,7 +34,7 @@ First-party crates (not third-party code, listed for completeness):
 
 | Crate | Version | Source | License | Arches | Notices |
 |---|---|---|---|---|---|
-| foamy-helper | 0.1.2 | `kit/rust/foamy-helper/` (foamy-kit, vendored) | MIT | both | [N4](#n4) |
+| foamy-helper | 0.1.3 | `kit/rust/foamy-helper/` (foamy-kit, vendored) | MIT | both | [N4](#n4) |
 | foamy-power-helper | 0.1.0 | `native/` (this plugin) | MIT | both | `LICENSE` |
 
 ### Toolchain code linked into `foamy-power-helper`
@@ -311,7 +311,7 @@ Copyright 2014 The Rust Project Developers. See the COPYRIGHT
 
 ### N4
 
-Shipped by: foamy-helper 0.1.2 (foamy-kit's LICENSE).
+Shipped by: foamy-helper 0.1.3 (foamy-kit's LICENSE).
 
 ```text
 MIT License

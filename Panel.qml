@@ -33,17 +33,11 @@ Panel {
   implicitHeight: visible ? button.implicitHeight : 0
 
   // Once per shell: readings live in PowerService; the leader owns IPC and
-  // tells the service when any panel is open.
+  // open popups raise demand on the shared scope.
   FoamyMember {
     id: member
     scope: "power"
     demanding: root.opened
-  }
-  Binding {
-    target: PowerService
-    property: "demanded"
-    value: member.demanded
-    when: member.isLeader
   }
 
   onOpenedChanged: if (opened)
@@ -129,11 +123,12 @@ Panel {
       fontFamily: button.fontFamily
       fontSize: button.fontSize
     }
+    pressFeedbackButtons: root.vertical ? Qt.LeftButton : (Qt.LeftButton | Qt.RightButton)
     onPressed: function (b) {
-      if (b === Qt.RightButton)
-        root.savePreference("showPercentage", !root.showPercentage)
-      else
+      if (b === Qt.LeftButton)
         root.toggle()
+      else if (b === Qt.RightButton && !root.vertical)
+        root.savePreference("showPercentage", !root.showPercentage)
     }
   }
 

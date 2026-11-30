@@ -15,7 +15,9 @@ the saved default again at once when that save fails, that
 re-read sysfs facts are published once their reload completes, and that the
 popup keys reach Retry, Settings and the profiles. Real Esc presses through
 the host's panel close the popup after it was closed on Settings and opened
-again, and on Settings go back, so that the next Esc closes the popup.
+again, and on Settings go back, so that the next Esc closes the popup. Last,
+it checks non-finite battery percentages, stops all watchers, readers, timers
+and in-flight probes when both panels unload, and resumes when one loads again.
 
 A second run starts with only `qs` and the harness's omarchy stubs on PATH:
 a profile read or an action whose command can't start ends with an error
@@ -36,7 +38,8 @@ batteries, no battery and loading, the unavailable profiles with Retry, the
 marked profile button and its clicks, the keys' accent border on the
 profile, Retry or Settings the keys reach and none after the pointer or
 on opening again, and the settings toggles and dropdowns.
-Its theme has a dim red: the unavailable profiles' error reads at 4.5:1.
+Its theme has a dim red: the unavailable profiles' error reads at 4.5:1, and a
+dim accent still draws the hero ring stroke at 4.5:1 on the header band.
 
   python3 tests/runtime.py
 
@@ -78,6 +81,7 @@ import qs.Commons
 import qs.Ui
 import "harness"
 import "plugin" as Plugin
+import "plugin/kit" as Kit
 import "plugin/kit/FoamyIpcResolver.js" as IpcResolver
 
 ShellRoot {
@@ -138,11 +142,18 @@ ShellRoot {
     return null
   }
 
+  Component {
+    id: panelComp
+    Plugin.Panel { width: 30; height: 26 }
+  }
+  readonly property var one: slotOne.item
+  readonly property var two: slotTwo.item
+
   FloatingWindow {
     implicitWidth: 1920; implicitHeight: 1080
     ScreenSim { id: sim }
-    Plugin.Panel { id: one; x: 1400; y: 4; width: 30; height: 26 }
-    Plugin.Panel { id: two; x: 1440; y: 4; width: 30; height: 26 }
+    Loader { id: slotOne; x: 1400; y: 4; sourceComponent: panelComp }
+    Loader { id: slotTwo; x: 1440; y: 4; sourceComponent: panelComp }
     Item { TestEvent { id: ev } }
   }
 
@@ -232,7 +243,13 @@ ShellRoot {
     waitThen(function() { return shownText(lead, "0%") !== null && lead.implicitWidth > w0 }, 5000, "the bar shows 0% and widens (from " + w0 + ")", function() {
       bar.position = "left"
       waitThen(function() { return shownText(lead, "0%") === null }, 5000, "no percentage on a vertical bar", function() {
+        lead.popup.anchorItem.pressed(Qt.RightButton)
+        if (!check(shell.calls.length === 1 && lead.showPercentage === true && lead.opened, "right-click on a vertical bar does not toggle showPercentage or the popup: " + JSON.stringify(shell.calls))) return
+        lead.popup.anchorItem.pressed(Qt.MiddleButton)
+        if (!check(shell.calls.length === 1 && lead.opened, "middle-click on a vertical bar does not toggle the popup")) return
         bar.position = "top"
+        lead.popup.anchorItem.pressed(Qt.MiddleButton)
+        if (!check(lead.opened, "middle-click on a horizontal bar does not close the popup")) return
         lead.savePreference("showPercentageWhenLow", true)
         if (!check(shell.calls.length === 2 && shell.calls[1].settings.showPercentage === true && shell.calls[1].settings.showPercentageWhenLow === true, "second inline save keeps the first: " + JSON.stringify(shell.calls[1]))) return
         if (!check(lead.showPercentage === true, "a pending save reads at once")) return
@@ -240,6 +257,8 @@ ShellRoot {
         if (!check(shell.calls.length === 3 && shell.calls[2].settings.showPercentage === false && shell.calls[2].settings.showPercentageWhenLow === true, "IPC togglePercentage saves false and keeps low-only: " + JSON.stringify(shell.calls[2]))) return
         lead.popup.anchorItem.pressed(Qt.LeftButton)
         waitThen(function() { return !lead.opened }, 10000, "left-click closes the popup", function() {
+          lead.popup.anchorItem.pressed(Qt.MiddleButton)
+          if (!check(!lead.opened, "middle-click on a horizontal bar does not open the popup")) return
           lead.popup.anchorItem.pressed(Qt.LeftButton)
           waitThen(function() { return lead.opened }, 10000, "left-click opens the popup", step5)
         })
@@ -349,9 +368,74 @@ ShellRoot {
       if (!check(!lead.editingSettings && lead.opened, "Esc on Settings goes back and leaves the popup open")) return
       waitThen(function() { return keysAt() === lead.popup.bodyItem }, 10000, "the panel's key catcher has the keys after Esc went back from Settings", function() {
         esc()
-        waitThen(function() { return !lead.opened }, 10000, "the next Esc closes the popup", function() {
-          console.log("FOAMY DONE")
-          Qt.quit()
+        waitThen(function() { return !lead.opened }, 10000, "the next Esc closes the popup", step11)
+      })
+    })
+  }
+
+  Timer {
+    id: idleTimer
+    interval: 800
+    property var next: null
+    onTriggered: if (next) next()
+  }
+
+  // Unloading all panels stops in-flight probes, timers, readers, watchers
+  // and automatic AC/battery transitions; loading a panel again resumes cleanly.
+  function step11() {
+    service.onBatteryOverride = false
+    service.deviceList = [{ type: 2, powerSupply: true, isPresent: true, nativePath: "BAT0" }]
+    for (var bad of [NaN, Infinity, -Infinity, undefined, null]) {
+      service.display = { isPresent: true, type: 2, percentage: bad, state: 2 }
+      if (!check(!isNaN(service.fraction) && service.fraction === 0, "non-finite display percentage (" + bad + ") yields fraction 0, got " + service.fraction)) return
+    }
+    service.display = { isPresent: true, type: 2, percentage: 0.42, state: 2 }
+    if (!check(Math.abs(service.fraction - 0.42) < 1e-6, "finite display percentage yields fraction 0.42, got " + service.fraction)) return
+    service.display = null
+    waitThen(function() { return service.factReaders.count === 1 && !service.probe.running }, 5000, "battery fact reader active while panels are loaded", function() {
+      shell.saves = 0
+      holdProbeWriter.setText("1\n")
+      waitThen(function() { return shell.saves === 1 }, 5000, "hold flag written", function() {
+        service.onBatteryOverride = true
+        service.refreshProfiles()
+        waitThen(function() { return service.probe.running && service.transition.running }, 5000, "probe and source transition are in flight before unload", function() {
+          shell.lead = null
+          shell.other = null
+          slotOne.active = false
+          slotTwo.active = false
+          waitThen(function() {
+            return Kit.FoamyShared.memberCount("power") === 0 && !service.probe.running && !service.probeInFlight
+              && !service.transition.running && service.factReaders.count === 0
+              && !service.acFile.watchChanges && !service.batteryFile.watchChanges
+          }, 3000, "unloading all panels stops in-flight probes, timers, readers and watchers", function() {
+            if (!check(service.profilesError === "", "cancelling an in-flight probe on unload sets no error: " + service.profilesError)) return
+            shell.saves = 0
+            holdProbeWriter.setText("")
+            acWriter.setText("balanced\n")
+            waitThen(function() { return shell.saves === 2 }, 5000, "state file changed while all panels are unloaded", function() {
+              var idleReads = reads()
+              service.onBatteryOverride = false
+              if (!check(!service.transition.running, "power-source change while unloaded starts no transition timer")) return
+              idleTimer.next = function() {
+                if (!check(reads() === idleReads, "no background busctl probes while unloaded: " + reads() + " vs " + idleReads)) return
+                if (!check(service.acFile.loadedText === "" && service.factReaders.count === 0, "state watchers and fact readers stay stopped while unloaded")) return
+                slotOne.active = true
+                one.bar = bar; one.moduleName = pluginId; one.settings = {}
+                waitThen(function() {
+                  return reads() === idleReads + 1 && service.defaults.ac === "balanced" && service.factReaders.count === 1 && service.acFile.watchChanges
+                }, 10000, "reloading a panel resumes watchers, readers and profile reads", function() {
+                  service.onBatteryOverride = true
+                  if (!check(service.transition.running, "power-source transitions resume once a panel is loaded again")) return
+                  service.transition.stop()
+                  service.onBatteryOverride = null
+                  service.deviceList = []
+                  console.log("FOAMY DONE")
+                  Qt.quit()
+                })
+              }
+              idleTimer.restart()
+            })
+          })
         })
       })
     })
@@ -359,6 +443,7 @@ ShellRoot {
 
   FileView { id: busctlLog; path: Quickshell.env("FOAMY_BUSCTL_LOG"); blockAllReads: true; printErrors: false }
   FileView { id: cliLog; path: Quickshell.env("FOAMY_CLI_LOG"); blockAllReads: true; printErrors: false }
+  FileView { id: holdProbeWriter; onSaved: shell.saves++; path: Quickshell.env("FOAMY_HOLD_PROBE"); printErrors: false }
   Plugin.BatteryFacts { id: facts; base: Quickshell.env("FOAMY_SYSFS"); supply: "BAT0"; onUpdated: shell.factUpdates++ }
   FileView { id: thresholdWriter; onSaved: shell.saves++; path: Quickshell.env("FOAMY_SYSFS") + "/BAT0/charge_control_end_threshold"; printErrors: false }
   FileView { id: cyclesWriter; onSaved: shell.saves++; path: Quickshell.env("FOAMY_SYSFS") + "/BAT0/cycle_count"; printErrors: false }
@@ -518,6 +603,7 @@ ShellRoot {
 # properties (as preview/Preview.qml does), read back as the visible texts.
 VIEW = r"""import QtQuick
 import Quickshell
+import qs.Commons as Commons
 import qs.Ui
 import "harness"
 import "plugin" as Plugin
@@ -647,6 +733,15 @@ ShellRoot {
     check(line && palette.contrastRatio(line.color, palette.background) >= 4.5,
       "profiles unavailable: the error reads on the popup: " + (line && line.color) + " at "
       + (line && palette.contrastRatio(line.color, palette.background).toFixed(2)) + ":1")
+    // With a dim accent, the hero ring stroke still reads at >= 4.5:1 on bandFill.
+    var savedAccent = Commons.Color.accent
+    Commons.Color.accent = "#a54242"
+    var ring = walkAll(view, function(item) { return item.fraction !== undefined && item.track !== undefined && item.accent !== undefined }, [])[0]
+    check(palette.contrastRatio(palette.accent, palette.bandFill) < 4.5, "dim accent is under 4.5:1 on bandFill: " + palette.accent)
+    check(ring && palette.contrastRatio(ring.accent, palette.bandFill) >= 4.5,
+      "hero ring stroke reads on bandFill: " + (ring && ring.accent) + " at "
+      + (ring && palette.contrastRatio(ring.accent, palette.bandFill).toFixed(2)) + ":1")
+    Commons.Color.accent = savedAccent
 
     show({ activeProfile: "performance" })
     var buttons = profileButtons()
@@ -715,6 +810,7 @@ ShellRoot {
 # The widget's profile read answers; the helper's calls (--system) fail.
 BUSCTL = """#!/bin/sh
 printf '%s\\n' "$*" >>"$FOAMY_BUSCTL_LOG"
+[ -s "$FOAMY_HOLD_PROBE" ] && exec sleep 10
 [ "$2" = get-property ] || exit 1
 echo '{"type":"s","data":"balanced"}'
 echo '{"type":"aa{sv}","data":[{"Profile":{"type":"s","data":"power-saver"}},{"Profile":{"type":"s","data":"balanced"}},{"Profile":{"type":"s","data":"performance"}}]}'
@@ -828,6 +924,7 @@ def run(host):
         {
             "FOAMY_SYSFS": str(sysfs.parent),
             "FOAMY_CLI_LOG": str(r.base / "cli.log"),
+            "FOAMY_HOLD_PROBE": str(r.base / "hold-probe"),
             # The helper passes its environment to busctl, so its calls are logged too.
             "FOAMY_BUSCTL_LOG": str(log),
             "FOAMY_PLUGIN_ID": PLUGIN_ID,

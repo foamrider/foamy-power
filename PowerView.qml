@@ -198,7 +198,7 @@ PanelKeyCatcher {
               id: ring
               anchors.fill: parent
               property real fraction: root.present && root.battery.percentage !== null ? root.battery.percentage / 100 : 0
-              property color accent: FoamyPalette.accent
+              property color accent: FoamyPalette.onSurface(FoamyPalette.accent, FoamyPalette.bandFill)
               property color track: FoamyPalette.divider
               onFractionChanged: requestPaint()
               onAccentChanged: requestPaint()

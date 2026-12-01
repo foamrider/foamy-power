@@ -176,7 +176,7 @@ ShellRoot {
   FoamyWait { id: wait }
 
   function step1() {
-    waitThen(function() { return service.profiles.length === 3 && service.defaults.ac !== undefined && reads() >= 1 }, 10000, "profiles and defaults are read at start", function() {
+    waitThen(function() { return service.profiles.length === 3 && service.defaults.ac != null && service.defaults.battery != null && reads() >= 1 }, 10000, "profiles and defaults are read at start", function() {
       var handlers = IpcResolver.handlersFor(shell, pluginId)
       if (!check(handlers.length === 1, "one enabled IPC handler for " + pluginId + " with two panels, got " + handlers.length)) return
       if (!check(JSON.stringify(service.profiles) === '["power-saver","balanced","performance"]' && service.active === "balanced", "profiles from busctl: " + JSON.stringify(service.profiles) + " " + service.active)) return

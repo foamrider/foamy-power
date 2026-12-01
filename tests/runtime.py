@@ -955,18 +955,26 @@ import Quickshell
 import "harness"
 import "plugin" as Plugin
 ShellRoot {
-  Plugin.Panel { id: panel; moduleName: "foamy.power" }
+  id: shell
+  property bool acFailed: false
+  property bool batteryFailed: false
+  Loader { id: loader; active: false; sourceComponent: Component { Plugin.Panel { moduleName: "foamy.power" } } }
   FoamyWait { id: wait }
   readonly property var service: Plugin.PowerService
-  Component.onCompleted: wait.waitFor(function() { return service.profilesKnown }, 10000, function(ok) {
-    if (!ok || service.defaults.ac !== null || service.defaults.battery !== "balanced") {
-      console.log("FOAMY FAIL unreadable AC and missing battery defaults: " + JSON.stringify(service.defaults))
+  Connections { target: service.acFile; function onLoadFailed(error) { if (service.acFile.path) shell.acFailed = true } }
+  Connections { target: service.batteryFile; function onLoadFailed(error) { if (service.batteryFile.path) shell.batteryFailed = true } }
+  Component.onCompleted: {
+    loader.active = true
+    wait.waitFor(function() { return service.profilesKnown && shell.acFailed && shell.batteryFailed }, 10000, function(ok) {
+      if (!ok || service.defaults.ac !== null || service.defaults.battery !== "balanced") {
+        console.log("FOAMY FAIL unreadable AC and missing battery defaults: " + JSON.stringify(service.defaults))
+        Qt.quit()
+        return
+      }
+      console.log("FOAMY DONE")
       Qt.quit()
-      return
-    }
-    console.log("FOAMY DONE")
-    Qt.quit()
-  })
+    })
+  }
 }
 """
     r = harness.Run(host, scene, plugin=plugin, fakebin={"busctl": WORKING_BUSCTL})

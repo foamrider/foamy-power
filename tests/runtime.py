@@ -418,7 +418,7 @@ ShellRoot {
               if (!check(!service.transition.running, "power-source change while unloaded starts no transition timer")) return
               idleTimer.next = function() {
                 if (!check(reads() === idleReads, "no background busctl probes while unloaded: " + reads() + " vs " + idleReads)) return
-                if (!check(service.acFile.loadedText === "" && service.factReaders.count === 0, "state watchers and fact readers stay stopped while unloaded")) return
+                if (!check(service.acFile.loadedText === null && service.factReaders.count === 0, "state watchers and fact readers stay stopped while unloaded")) return
                 slotOne.active = true
                 one.bar = bar; one.moduleName = pluginId; one.settings = {}
                 waitThen(function() {
@@ -949,6 +949,44 @@ def run(host):
     return finish(r, "foamy-power runtime", problems)
 
 
+def run_read_errors(host):
+    scene = r"""import QtQuick
+import Quickshell
+import "harness"
+import "plugin" as Plugin
+ShellRoot {
+  Plugin.Panel { id: panel; moduleName: "foamy.power" }
+  FoamyWait { id: wait }
+  readonly property var service: Plugin.PowerService
+  Component.onCompleted: wait.waitFor(function() { return service.profilesKnown }, 10000, function(ok) {
+    if (!ok || service.defaults.ac !== null || service.defaults.battery !== "balanced") {
+      console.log("FOAMY FAIL unreadable AC and missing battery defaults: " + JSON.stringify(service.defaults))
+      Qt.quit()
+      return
+    }
+    console.log("FOAMY DONE")
+    Qt.quit()
+  })
+}
+"""
+    r = harness.Run(host, scene, plugin=plugin, fakebin={"busctl": WORKING_BUSCTL})
+    profiles = r.base / "home/.local/state/omarchy/powerprofiles"
+    profiles.mkdir(parents=True)
+    ac = profiles / "ac"
+    ac.write_text("power-saver\n")
+    ac.chmod(0)
+    active = r.base / "active"
+    active.write_text("balanced\n")
+    r.env.update({"FOAMY_BUSCTL_LOG": str(r.base / "busctl.log"), "FOAMY_ACTIVE": str(active)})
+    r.start()
+    try:
+        r.wait(15)
+    finally:
+        r.stop()
+    r.ok = "FOAMY DONE" in r.log and not r.failures()
+    return finish(r, "foamy-power runtime (unreadable and missing defaults)")
+
+
 def run_view(host):
     # A dark theme with a dim red, for the error line's contrast check.
     dim_red = kit / "tests/fixtures/themes/dim-red.toml"
@@ -972,4 +1010,4 @@ def finish(r, name, problems=()):
     return ok
 
 
-sys.exit(0 if all([run("4.5"), run_failed_start("4.5"), run_view("4.5")]) else 1)
+sys.exit(0 if all([run("4.5"), run_failed_start("4.5"), run_read_errors("4.5"), run_view("4.5")]) else 1)

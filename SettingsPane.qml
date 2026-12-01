@@ -70,9 +70,9 @@ FoamySettingsPage {
       width: parent.width
       compact: true
       label: FoamyI18n.t("Plugged in (AC)")
-      value: root.defaults.ac || ""
+      value: root.defaults.ac === null ? FoamyI18n.t("Unavailable") : root.defaults.ac || ""
       options: root.profileOptions
-      enabled: !root.saving && root.profiles.length > 0
+      enabled: !root.saving && root.profiles.length > 0 && root.defaults.ac !== null
       onChanged: function (value) {
         root.saveDefault("ac", value)
       }
@@ -83,9 +83,9 @@ FoamySettingsPage {
       width: parent.width
       compact: true
       label: FoamyI18n.t("On battery (DC)")
-      value: root.defaults.battery || ""
+      value: root.defaults.battery === null ? FoamyI18n.t("Unavailable") : root.defaults.battery || ""
       options: root.profileOptions
-      enabled: !root.saving && root.profiles.length > 0
+      enabled: !root.saving && root.profiles.length > 0 && root.defaults.battery !== null
       onChanged: function (value) {
         root.saveDefault("battery", value)
       }

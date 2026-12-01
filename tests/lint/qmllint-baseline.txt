@@ -37,8 +37,6 @@ PowerService.qml: block-scope-var-declaration: var declaration in block scope is
 PowerService.qml: block-scope-var-declaration: var declaration in block scope is hoisted to function scope | var response = JSON.parse(text)
 PowerService.qml: import: Type PowerService not declared as singleton in qmldir but using pragma Singleton
 PowerService.qml: missing-property: Member "cycles" not found on type "QObject" | cycles: reader.cycles
-PowerService.qml: missing-property: Member "loadedText" not found on type "FileView" | ac: Model.effectiveDefault(acFile.loadedText, "ac", profiles),
-PowerService.qml: missing-property: Member "loadedText" not found on type "FileView" | battery: Model.effectiveDefault(batteryFile.loadedText, "battery", profiles)
 PowerService.qml: missing-property: Member "reload" not found on type "QObject" | reader.reload()
 PowerService.qml: missing-property: Member "threshold" not found on type "QObject" | threshold: reader.threshold,
 PowerService.qml: unqualified: Unqualified access | onUpdated: Qt.callLater(root.collectFacts)

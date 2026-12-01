@@ -71,8 +71,8 @@ QtObject {
     return state + "/omarchy/powerprofiles"
   }
   readonly property var defaults: profiles.length ? {
-    ac: Model.effectiveDefault(acFile.loadedText, "ac", profiles),
-    battery: Model.effectiveDefault(batteryFile.loadedText, "battery", profiles)
+    ac: acFile.loadedText === null ? null : Model.effectiveDefault(acFile.loadedText, "ac", profiles),
+    battery: batteryFile.loadedText === null ? null : Model.effectiveDefault(batteryFile.loadedText, "battery", profiles)
   } : ({})
 
   property string actionError: ""
@@ -311,29 +311,24 @@ QtObject {
     }
   }
 
-  property FileView acFile: FileView {
-    property string loadedText: ""
-    path: root.hasMembers ? root.stateDir + "/ac" : ""
-    watchChanges: root.hasMembers
+  component DefaultFile: FileView {
+    property var loadedText: null
+    watchChanges: !!path
     printErrors: false
-    onPathChanged: if (!path)
-      loadedText = ""
+    onPathChanged: loadedText = null
     onLoaded: loadedText = text()
-    onLoadFailed: loadedText = ""
-    onFileChanged: if (root.hasMembers)
+    onLoadFailed: function (error) {
+      loadedText = path && error === FileViewError.FileNotFound ? "" : null
+    }
+    onFileChanged: if (path)
       reload()
   }
-  property FileView batteryFile: FileView {
-    property string loadedText: ""
+
+  property DefaultFile acFile: DefaultFile {
+    path: root.hasMembers ? root.stateDir + "/ac" : ""
+  }
+  property DefaultFile batteryFile: DefaultFile {
     path: root.hasMembers ? root.stateDir + "/battery" : ""
-    watchChanges: root.hasMembers
-    printErrors: false
-    onPathChanged: if (!path)
-      loadedText = ""
-    onLoaded: loadedText = text()
-    onLoadFailed: loadedText = ""
-    onFileChanged: if (root.hasMembers)
-      reload()
   }
 
   // Charge limit and cycle count per battery (see BatteryFacts): each

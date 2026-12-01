@@ -662,13 +662,36 @@ mod tests {
         }
     }
 
+    impl TempDir {
+        fn create(path: PathBuf) -> std::io::Result<Self> {
+            use std::os::unix::fs::DirBuilderExt;
+            DirBuilder::new().mode(0o700).create(&path)?;
+            Ok(TempDir(path))
+        }
+    }
+
+    #[test]
+    fn a_fixture_collision_preserves_the_existing_directory() {
+        let dir = TempDir::create(
+            std::env::temp_dir().join(format!("foamy-power-collision-{}", std::process::id())),
+        )
+        .unwrap();
+        let marker = dir.0.join("existing");
+        std::fs::write(&marker, "keep").unwrap();
+        assert!(TempDir::create(dir.0.clone()).is_err());
+        assert!(
+            marker.exists(),
+            "a rejected fixture deleted the original directory"
+        );
+    }
+
     #[test]
     fn lock_lives_in_the_runtime_dir_or_the_cache() {
-        use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
-        let dir = TempDir(
+        use std::os::unix::fs::PermissionsExt;
+        let dir = TempDir::create(
             std::env::temp_dir().join(format!("foamy-power-lock-test-{}", std::process::id())),
-        );
-        DirBuilder::new().mode(0o700).create(&dir.0).unwrap();
+        )
+        .unwrap();
         let runtime = dir.0.to_str().unwrap();
         assert_eq!(
             lock_location(&env_of(&[("XDG_RUNTIME_DIR", runtime), ("HOME", "/h")])).unwrap(),

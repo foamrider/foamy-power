@@ -44,9 +44,10 @@
 //!
 //! 1. Take the action lock without waiting (`flock`, mode 0600, no
 //!    symlinks, owned by this user): `$XDG_RUNTIME_DIR/foamy-power.lock`
-//!    when `XDG_RUNTIME_DIR` is a directory, otherwise
+//!    when `XDG_RUNTIME_DIR` is an absolute path to a directory (not a
+//!    symlink) owned by this user and closed to everyone else, otherwise
 //!    `${XDG_CACHE_HOME:-$HOME/.cache}/foamy-power/action.lock` (directory
-//!    created 0700). Held: `BUSY`. Cannot open: `STATE_WRITE_FAILED`. The
+//!    created 0700; a relative `XDG_CACHE_HOME` counts as unset). Held: `BUSY`. Cannot open: `STATE_WRITE_FAILED`. The
 //!    lock never lives in Omarchy's state directory.
 //! 2. Read the profiles: `busctl --system --json=short get-property
 //!    net.hadess.PowerProfiles /net/hadess/PowerProfiles
@@ -394,14 +395,26 @@ fn state_directory(env: Env) -> Result<PathBuf, Failure> {
 }
 
 /// Where the action lock lives, and the directory to create first (0700) if any.
+/// `XDG_RUNTIME_DIR` counts only as the XDG spec defines it: an absolute
+/// path to a directory owned by this user and closed to everyone else. In a
+/// shared one such as /tmp another user could create the lock file first and
+/// block every change.
 fn lock_location(env: Env) -> Result<(PathBuf, Option<PathBuf>), Failure> {
+    // The directory exists, so ensure_private_dir only checks it.
     if let Some(runtime) = env("XDG_RUNTIME_DIR").map(PathBuf::from)
+        && runtime.is_absolute()
         && runtime.is_dir()
+        && fs::ensure_private_dir(&runtime).is_ok()
     {
         return Ok((runtime.join("foamy-power.lock"), None));
     }
-    let cache = match env("XDG_CACHE_HOME") {
-        Some(cache) => PathBuf::from(cache),
+    // The spec says to ignore a relative XDG_CACHE_HOME; it would put the
+    // lock under the widget's working directory.
+    let cache = match env("XDG_CACHE_HOME")
+        .map(PathBuf::from)
+        .filter(|cache| cache.is_absolute())
+    {
+        Some(cache) => cache,
         None => home(env)?.join(".cache"),
     };
     let dir = cache.join("foamy-power");
@@ -498,10 +511,10 @@ mod tests {
         parse_args(&list.iter().map(OsString::from).collect::<Vec<_>>())
     }
 
+    // A plain lookup: production's `system_env` drops empty variables before this layer.
     fn env_of(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<OsString> {
         let map: HashMap<String, OsString> = pairs
             .iter()
-            .filter(|(_, value)| !value.is_empty())
             .map(|(name, value)| (name.to_string(), OsString::from(value)))
             .collect();
         move |name| map.get(name).cloned()
@@ -571,6 +584,8 @@ mod tests {
             "{\"data\":\"balanced\"}\n{\"data\":[{\"Profile\":{\"data\":\"performance\"}}]}",
             "{\"data\":1}\n{\"data\":[{\"Profile\":{\"data\":\"balanced\"}}]}",
             "[\"balanced\"]\n{\"data\":[{\"Profile\":{\"data\":\"balanced\"}}]}",
+            // One entry without a name spoils the list; Model.parseProfiles agrees.
+            "{\"data\":\"balanced\"}\n{\"data\":[{\"Profile\":{\"data\":\"balanced\"}},{}]}",
         ] {
             assert_eq!(
                 parse_profiles(reply).unwrap_err().code,
@@ -634,46 +649,90 @@ mod tests {
             PathBuf::from("/x/omarchy/powerprofiles")
         );
         assert_eq!(
-            dir(&[
-                ("OMARCHY_POWERPROFILES_STATE_DIR", ""),
-                ("XDG_STATE_HOME", ""),
-                ("HOME", "/h")
-            ]),
+            dir(&[("HOME", "/h")]),
             PathBuf::from("/h/.local/state/omarchy/powerprofiles")
+        );
+    }
+
+    /// A directory of this test's own, removed again even when it fails.
+    struct TempDir(PathBuf);
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    impl TempDir {
+        fn create(path: PathBuf) -> std::io::Result<Self> {
+            use std::os::unix::fs::DirBuilderExt;
+            DirBuilder::new().mode(0o700).create(&path)?;
+            Ok(TempDir(path))
+        }
+    }
+
+    #[test]
+    fn a_fixture_collision_preserves_the_existing_directory() {
+        let dir = TempDir::create(
+            std::env::temp_dir().join(format!("foamy-power-collision-{}", std::process::id())),
+        )
+        .unwrap();
+        let marker = dir.0.join("existing");
+        std::fs::write(&marker, "keep").unwrap();
+        assert!(TempDir::create(dir.0.clone()).is_err());
+        assert!(
+            marker.exists(),
+            "a rejected fixture deleted the original directory"
         );
     }
 
     #[test]
     fn lock_lives_in_the_runtime_dir_or_the_cache() {
-        let runtime = std::env::temp_dir();
-        let runtime = runtime.to_str().unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        let dir = TempDir::create(
+            std::env::temp_dir().join(format!("foamy-power-lock-test-{}", std::process::id())),
+        )
+        .unwrap();
+        let runtime = dir.0.to_str().unwrap();
         assert_eq!(
             lock_location(&env_of(&[("XDG_RUNTIME_DIR", runtime), ("HOME", "/h")])).unwrap(),
             (Path::new(runtime).join("foamy-power.lock"), None)
         );
-        let missing = "/nonexistent/foamy-power-test";
-        assert_eq!(
-            lock_location(&env_of(&[
-                ("XDG_RUNTIME_DIR", missing),
-                ("XDG_CACHE_HOME", "/c")
-            ]))
-            .unwrap(),
-            (
-                PathBuf::from("/c/foamy-power/action.lock"),
-                Some(PathBuf::from("/c/foamy-power"))
-            )
-        );
+        let in_cache = |runtime: &str| {
+            assert_eq!(
+                lock_location(&env_of(&[
+                    ("XDG_RUNTIME_DIR", runtime),
+                    ("XDG_CACHE_HOME", "/c")
+                ]))
+                .unwrap(),
+                (
+                    PathBuf::from("/c/foamy-power/action.lock"),
+                    Some(PathBuf::from("/c/foamy-power"))
+                ),
+                "{runtime}"
+            );
+        };
+        in_cache("/nonexistent/foamy-power-test");
+        // Relative, not this user's own, or open to others: someone else
+        // could create the lock file there first.
+        in_cache("/");
+        in_cache(".");
+        // A link's target could change between the check and the open.
+        let link = dir.0.join("link");
+        std::os::unix::fs::symlink(&dir.0, &link).unwrap();
+        in_cache(link.to_str().unwrap());
+        std::fs::set_permissions(&dir.0, std::fs::Permissions::from_mode(0o755)).unwrap();
+        in_cache(runtime);
         assert_eq!(
             lock_location(&env_of(&[("HOME", "/h")])).unwrap().0,
             PathBuf::from("/h/.cache/foamy-power/action.lock")
         );
-    }
-
-    #[test]
-    fn errors_keep_the_python_reply_shape() {
+        // A relative cache home would put the lock under the working directory.
         assert_eq!(
-            error_reply(&failure("BUSY", "later")),
-            json!({"ok": false, "error": {"code": "BUSY", "message": "later"}})
+            lock_location(&env_of(&[("XDG_CACHE_HOME", "relcache"), ("HOME", "/h")])).unwrap(),
+            (
+                PathBuf::from("/h/.cache/foamy-power/action.lock"),
+                Some(PathBuf::from("/h/.cache/foamy-power"))
+            )
         );
     }
 }

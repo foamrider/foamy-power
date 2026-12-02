@@ -12,7 +12,6 @@ Panel.qml: missing-property: Member "iconSlot" not found on type "QObject" | fix
 Panel.qml: missing-property: Member "panelOpened" not found on type "QQuickItem" | popup.bodyItem.panelOpened()
 Panel.qml: missing-property: Member "position" not found on type "QObject" | readonly property bool vertical: bar && (bar.position === "left" || bar.position === "right")
 Panel.qml: missing-property: Member "position" not found on type "QObject" | readonly property bool vertical: bar && (bar.position === "left" || bar.position === "right")
-Panel.qml: missing-property: Member "settingsClosed" not found on type "QQuickItem" | popup.bodyItem.settingsClosed()
 Panel.qml: missing-property: Member "settingsOpened" not found on type "QQuickItem" | popup.bodyItem.settingsOpened()
 Panel.qml: unqualified: Unqualified access | editingSettings: root.editingSettings
 Panel.qml: unqualified: Unqualified access | error: root.errors
@@ -38,30 +37,9 @@ PowerService.qml: block-scope-var-declaration: var declaration in block scope is
 PowerService.qml: block-scope-var-declaration: var declaration in block scope is hoisted to function scope | var response = JSON.parse(text)
 PowerService.qml: import: Type PowerService not declared as singleton in qmldir but using pragma Singleton
 PowerService.qml: missing-property: Member "cycles" not found on type "QObject" | cycles: reader.cycles
-PowerService.qml: missing-property: Member "loadedText" not found on type "FileView" | ac: Model.effectiveDefault(acFile.loadedText, "ac", profiles),
-PowerService.qml: missing-property: Member "loadedText" not found on type "FileView" | battery: Model.effectiveDefault(batteryFile.loadedText, "battery", profiles)
 PowerService.qml: missing-property: Member "reload" not found on type "QObject" | reader.reload()
 PowerService.qml: missing-property: Member "threshold" not found on type "QObject" | threshold: reader.threshold,
 PowerService.qml: unqualified: Unqualified access | onUpdated: Qt.callLater(root.collectFacts)
-PowerView.qml: missing-property: Member "body" not found on type "QObject" | font.pixelSize: FoamyStyle.font.body
-PowerView.qml: missing-property: Member "bodySmall" not found on type "QObject" | font.pixelSize: FoamyStyle.font.bodySmall
-PowerView.qml: missing-property: Member "bodySmall" not found on type "QObject" | font.pixelSize: FoamyStyle.font.bodySmall
-PowerView.qml: missing-property: Member "bodySmall" not found on type "QObject" | font.pixelSize: FoamyStyle.font.bodySmall
-PowerView.qml: missing-property: Member "bodySmall" not found on type "QObject" | font.pixelSize: FoamyStyle.font.bodySmall
-PowerView.qml: missing-property: Member "bodySmall" not found on type "QObject" | font.pixelSize: FoamyStyle.font.bodySmall
-PowerView.qml: missing-property: Member "bodySmall" not found on type "QObject" | font.pixelSize: FoamyStyle.font.bodySmall
-PowerView.qml: missing-property: Member "displayLarge" not found on type "QObject" | font.pixelSize: FoamyStyle.font.displayLarge
-PowerView.qml: missing-property: Member "heading" not found on type "QObject" | font.pixelSize: FoamyStyle.font.heading
-PowerView.qml: missing-property: Member "heading" not found on type "QObject" | font.pixelSize: FoamyStyle.font.heading
-PowerView.qml: missing-property: Member "subtitle" not found on type "QObject" | font.pixelSize: FoamyStyle.font.subtitle
-PowerView.qml: unqualified: Unqualified access | Accessible.name: root.t(Model.profileLabel(modelData))
-PowerView.qml: unqualified: Unqualified access | hasCursor: cursor.at(index)
-PowerView.qml: unqualified: Unqualified access | onClicked: if (!root.busy)
-PowerView.qml: unqualified: Unqualified access | onHovered: cursor.hover(index)
-PowerView.qml: unqualified: Unqualified access | opacity: root.busy ? FoamyStyle.disabledOpacity : 1
-PowerView.qml: unqualified: Unqualified access | readonly property bool selected: root.activeProfile === modelData
-PowerView.qml: unqualified: Unqualified access | root.profileRequested(modelData)
-PowerView.qml: unqualified: Unqualified access | text: root.t(Model.profileLabel(profileButton.modelData))
 preview/Preview.qml: missing-property: Member "background" not found on type "QObject" | color: Commons.Color.bar.background
 preview/Preview.qml: missing-property: Member "text" not found on type "QObject" | foreground: Commons.Color.bar.text
 preview/Preview.qml: unqualified: Unqualified access | activeProfile: preview.noProfiles ? "" : "balanced"

@@ -33,17 +33,11 @@ Panel {
   implicitHeight: visible ? button.implicitHeight : 0
 
   // Once per shell: readings live in PowerService; the leader owns IPC and
-  // tells the service when any panel is open.
+  // open popups raise demand on the shared scope.
   FoamyMember {
     id: member
     scope: "power"
     demanding: root.opened
-  }
-  Binding {
-    target: PowerService
-    property: "demanded"
-    value: member.demanded
-    when: member.isLeader
   }
 
   onOpenedChanged: if (opened)
@@ -53,17 +47,14 @@ Panel {
     })
 
   // Settings page state: lands on Settings even when the popup was closed,
-  // resets only when the popup closes.
+  // resets only when the popup closes. When the page hides, FoamyPopup gives
+  // the keys it had back to the popup body.
   FoamySettingsState {
     id: settingsState
     panel: root
     onShown: Qt.callLater(function () {
       if (popup.bodyItem)
         popup.bodyItem.settingsOpened()
-    })
-    onHidden: Qt.callLater(function () {
-      if (popup.bodyItem)
-        popup.bodyItem.settingsClosed()
     })
   }
   function openSettings() {
@@ -132,11 +123,12 @@ Panel {
       fontFamily: button.fontFamily
       fontSize: button.fontSize
     }
+    pressFeedbackButtons: root.vertical ? Qt.LeftButton : (Qt.LeftButton | Qt.RightButton)
     onPressed: function (b) {
-      if (b === Qt.RightButton)
-        root.savePreference("showPercentage", !root.showPercentage)
-      else
+      if (b === Qt.LeftButton)
         root.toggle()
+      else if (b === Qt.RightButton && !root.vertical)
+        root.savePreference("showPercentage", !root.showPercentage)
     }
   }
 
@@ -148,6 +140,7 @@ Panel {
     open: root.opened
     body: Component {
       PowerView {
+        id: view
         battery: PowerService.battery
         ready: PowerService.ready
         profiles: PowerService.profiles
@@ -177,6 +170,13 @@ Panel {
           root.savePreference(key, value)
         }
         onRetryRequested: root.retry()
+
+        Connections {
+          target: PowerService
+          function onDefaultFailed(source, profile) {
+            view.defaultSaveFailed(source, profile)
+          }
+        }
       }
     }
   }

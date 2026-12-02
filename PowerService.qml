@@ -3,6 +3,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Services.UPower
+import "kit"
 import "Model.js" as Model
 import "kit/FoamyNative.js" as FoamyNative
 
@@ -19,18 +20,23 @@ import "kit/FoamyNative.js" as FoamyNative
 QtObject {
   id: root
 
-  // A panel is open somewhere (set by the leader); refreshes sysfs facts.
-  property bool demanded: false
+  // Live while at least one bar panel is loaded; an open popup raises demand.
+  readonly property bool hasMembers: FoamyShared.memberCount("power") > 0
+  readonly property bool demanded: FoamyShared.demandCount("power") > 0
 
-  readonly property string source: UPower.onBattery ? "battery" : "ac"
-  readonly property var display: UPower.displayDevice
+  property var onBatteryOverride: null
+  readonly property string source: (onBatteryOverride !== null ? onBatteryOverride === true : UPower.onBattery) ? "battery" : "ac"
+  property var display: UPower.displayDevice
   readonly property bool batteryPresent: !!(display && display.isPresent && display.type === UPowerDeviceType.Battery)
-  readonly property real fraction: batteryPresent ? Math.max(0, Math.min(1, display.percentage)) : 0
+  readonly property real fraction: batteryPresent && typeof display.percentage === "number" && isFinite(display.percentage) ? Math.max(0, Math.min(1, display.percentage)) : 0
   readonly property bool ready: !display || display.ready !== false
 
+  property var deviceList: UPower.devices ? UPower.devices.values : []
   // Present power-supply batteries (the display device aggregates them).
   readonly property var packs: {
-    var list = UPower.devices ? UPower.devices.values : []
+    if (!hasMembers)
+      return []
+    var list = deviceList || []
     return list.filter(function (d) {
       return d && d.type === UPowerDeviceType.Battery && d.powerSupply && d.isPresent
     })
@@ -65,8 +71,8 @@ QtObject {
     return state + "/omarchy/powerprofiles"
   }
   readonly property var defaults: profiles.length ? {
-    ac: Model.effectiveDefault(acFile.loadedText, "ac", profiles),
-    battery: Model.effectiveDefault(batteryFile.loadedText, "battery", profiles)
+    ac: acFile.loadedText === null ? null : Model.effectiveDefault(acFile.loadedText, "ac", profiles),
+    battery: batteryFile.loadedText === null ? null : Model.effectiveDefault(batteryFile.loadedText, "battery", profiles)
   } : ({})
 
   property string actionError: ""
@@ -83,7 +89,9 @@ QtObject {
   }
 
   function refreshProfiles() {
-    // A read already running may predate the change this refresh is for.
+    if (!hasMembers)
+      return
+    // A read already running (or still exiting after cancel) may predate this refresh.
     if (probe.running) {
       probePending = true
       return
@@ -97,13 +105,17 @@ QtObject {
   // Each probe run ends here once: through exited() on any exit, or through
   // running -> false alone when busctl couldn't start (Quickshell emits no
   // exited() then), so a failed start reads as unavailable, not as no data.
+  // Cancelled probes on unload end with probeInFlight cleared and report nothing.
   function finishProbe(text) {
-    if (!probeInFlight)
-      return
-    probeInFlight = false
-    applyProbe(text)
-    if (probePending)
+    if (probeInFlight) {
+      probeInFlight = false
+      if (hasMembers)
+        applyProbe(text)
+    }
+    if (probePending && hasMembers && !probe.running) {
+      probePending = false
       Qt.callLater(refreshProfiles)
+    }
   }
 
   function applyProbe(text) {
@@ -126,6 +138,8 @@ QtObject {
   // Re-read the defaults and every battery's sysfs facts; packFacts is
   // published by collectFacts() once the reloads have completed.
   function reloadFacts() {
+    if (!hasMembers)
+      return
     acFile.reload()
     batteryFile.reload()
     for (var i = 0; i < factReaders.count; i++) {
@@ -161,15 +175,28 @@ QtObject {
     runAction(["default", source, profile])
   }
 
+  // A failed default save leaves `defaults` as it was; the settings page
+  // needs to know which pick failed to show the saved default again. Not
+  // sent when the helper saved the default and only its apply failed: then
+  // `defaults` follows the state file to the pick.
+  signal defaultFailed(string source, string profile)
+  property var actionArgs: []
+
   function runAction(args) {
     if (actionProcess.running)
       return
     actionError = ""
+    actionArgs = args
     actionProcess.command = ["timeout", "--kill-after=1s", "30s"].concat(FoamyNative.command(pluginDir, "foamy-power-helper", args))
     actionInFlight = true
     actionProcess.running = true
   }
 
+  function failAction(message, saved) {
+    actionError = message
+    if (actionArgs[0] === "default" && !saved)
+      defaultFailed(actionArgs[1], actionArgs[2])
+  }
   // Each action ends here once, like finishProbe: a wrapper that couldn't
   // start emits no exited(), only running -> false, and must still fail.
   function finishAction(code, text) {
@@ -178,27 +205,56 @@ QtObject {
     actionInFlight = false
     if (FoamyNative.unavailable(code)) {
       // No helper for this CPU (or not executable): say so; actions only run on request, never retried.
-      actionError = FoamyNative.UNAVAILABLE_TEXT
+      failAction(FoamyNative.UNAVAILABLE_TEXT, false)
       return
     }
+    var failure = ""
+    var saved = false
     try {
       var response = JSON.parse(text)
-      if (code !== 0 || response.ok !== true)
-        actionError = response.error && typeof response.error.message === "string" ? response.error.message : "Power action failed. Try again."
+      if (code !== 0 || response.ok !== true) {
+        failure = response.error && typeof response.error.message === "string" ? response.error.message : "Power action failed. Try again."
+        saved = !!response.error && response.error.code === "DEFAULT_SAVED_APPLY_FAILED"
+      }
     } catch (error) {
-      actionError = "Power action failed. Try again."
+      failure = "Power action failed. Try again."
     }
-    acFile.reload()
-    batteryFile.reload()
-    Qt.callLater(refreshProfiles)
+    if (failure !== "")
+      failAction(failure, saved)
+    if (hasMembers) {
+      acFile.reload()
+      batteryFile.reload()
+      Qt.callLater(refreshProfiles)
+    }
   }
 
-  onDemandedChanged: if (demanded)
+  property bool _completed: false
+  property bool _active: false
+
+  function syncMembers() {
+    if (!_completed || hasMembers === _active)
+      return
+    _active = hasMembers
+    if (_active) {
+      reloadFacts()
+      refreshProfiles()
+      return
+    }
+    transition.stop()
+    probePending = false
+    probeInFlight = false
+    probe.running = false
+  }
+
+  onHasMembersChanged: syncMembers()
+  onDemandedChanged: if (demanded && hasMembers)
     refresh()
+  onSourceChanged: if (_completed && hasMembers)
+    transition.restart()
   onPacksChanged: Qt.callLater(collectFacts)
   Component.onCompleted: {
-    reloadFacts()
-    refreshProfiles()
+    _completed = true
+    syncMembers()
   }
 
   // busctl bounds itself: sd-bus waits at most 25 s for the daemon's reply.
@@ -231,6 +287,7 @@ QtObject {
 
   property Connections profileWatcher: Connections {
     target: PowerProfiles
+    enabled: root.hasMembers
     function onProfileChanged() {
       root.profileSignals++
       root.active = root.profileName(PowerProfiles.profile)
@@ -247,39 +304,37 @@ QtObject {
   property Timer transition: Timer {
     interval: 650
     onTriggered: {
+      if (!root.hasMembers)
+        return
       root.refreshProfiles()
       root.reloadFacts()
     }
   }
-  property Connections sourceWatcher: Connections {
-    target: UPower
-    function onOnBatteryChanged() {
-      root.transition.restart()
+
+  component DefaultFile: FileView {
+    property var loadedText: null
+    watchChanges: !!path
+    printErrors: false
+    onPathChanged: loadedText = null
+    onLoaded: loadedText = text()
+    onLoadFailed: function (error) {
+      loadedText = path && error === FileViewError.FileNotFound ? "" : null
     }
+    onFileChanged: if (path)
+      reload()
   }
 
-  property FileView acFile: FileView {
-    property string loadedText: ""
-    path: root.stateDir + "/ac"
-    watchChanges: true
-    printErrors: false
-    onLoaded: loadedText = text()
-    onLoadFailed: loadedText = ""
-    onFileChanged: reload()
+  property DefaultFile acFile: DefaultFile {
+    path: root.hasMembers ? root.stateDir + "/ac" : ""
   }
-  property FileView batteryFile: FileView {
-    property string loadedText: ""
-    path: root.stateDir + "/battery"
-    watchChanges: true
-    printErrors: false
-    onLoaded: loadedText = text()
-    onLoadFailed: loadedText = ""
-    onFileChanged: reload()
+  property DefaultFile batteryFile: DefaultFile {
+    path: root.hasMembers ? root.stateDir + "/battery" : ""
   }
 
   // Charge limit and cycle count per battery (see BatteryFacts): each
   // reader publishes when its files finish loading.
   property Instantiator factReaders: Instantiator {
+    active: root.hasMembers
     model: root.packs
     delegate: BatteryFacts {
       required property var modelData

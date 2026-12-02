@@ -73,14 +73,18 @@ function normalizeBattery(display, packs, source) {
 }
 
 // `busctl --json=short get-property … ActiveProfile Profiles` prints two
-// JSON lines. Throws when the daemon's reply is unusable.
+// JSON lines. Throws when the daemon's reply is unusable, also for a list
+// entry without a Profile value: the helper refuses such a reply too.
 function parseProfiles(text) {
   var lines = String(text || "").trim().split("\n")
   if (lines.length < 2) throw new Error("Invalid power profiles")
   var active = JSON.parse(lines[0]).data
   var listed = JSON.parse(lines[1]).data
   if (typeof active !== "string" || !Array.isArray(listed)) throw new Error("Invalid power profiles")
-  var names = listed.map(function(p) { return p && p.Profile ? p.Profile.data : "" })
+  var names = listed.map(function(p) {
+    if (!p || !p.Profile || p.Profile.data === undefined) throw new Error("Invalid power profiles")
+    return p.Profile.data
+  })
   var profiles = PROFILES.filter(function(p) { return names.indexOf(p) >= 0 })
   if (!profiles.length || profiles.indexOf(active) < 0) throw new Error("Invalid power profiles")
   return { profiles: profiles, active: active }

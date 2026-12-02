@@ -39,8 +39,9 @@ IPC (`omarchy-shell foamy.power <fn>` on 4.5, `qs ipc call foamy.power <fn>`):
 Percentage preferences are stored in `shell.json`. Power defaults
 use Omarchy’s existing files in `~/.local/state/omarchy/powerprofiles` (or the
 configured state directory), written atomically. The plugin's action lock lives
-in `$XDG_RUNTIME_DIR/foamy-power.lock` (without a runtime directory,
-`~/.cache/foamy-power/action.lock`), never in Omarchy's state directory.
+in `$XDG_RUNTIME_DIR/foamy-power.lock` (without a private runtime directory
+of your own, `~/.cache/foamy-power/action.lock`), never in Omarchy's state
+directory.
 Plugging in or unplugging applies the matching default.
 Charge limits and cycle counts are read from sysfs when available; the plugin
 does not change them.

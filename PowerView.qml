@@ -1,8 +1,9 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Controls as Controls
 import QtQuick.Layouts
 import qs.Commons
-import qs.Commons as Commons
 import qs.Ui
 import "kit"
 import "Model.js" as Model
@@ -75,8 +76,8 @@ PanelKeyCatcher {
     settingsPage.resetScroll()
     settingsPage.focusBack()
   }
-  function settingsClosed() {
-    root.forceActiveFocus()
+  function defaultSaveFailed(source, profile) {
+    settingsPage.defaultSaveFailed(source, profile)
   }
   function activateCursor() {
     var i = cursor.index
@@ -178,6 +179,7 @@ PanelKeyCatcher {
         title: root.t("Power")
         meta: root.present ? root.measure(root.battery.percentage, "%1%") + " · " + root.statusText : root.statusText
         settingsHasCursor: cursor.at(root.settingsStop)
+        cursorByKeys: cursor.byKeys
         onSettingsClicked: root.settingsRequested()
         onSettingsHovered: function (hovered) {
           if (hovered)
@@ -196,7 +198,7 @@ PanelKeyCatcher {
               id: ring
               anchors.fill: parent
               property real fraction: root.present && root.battery.percentage !== null ? root.battery.percentage / 100 : 0
-              property color accent: FoamyPalette.accent
+              property color accent: FoamyPalette.onSurface(FoamyPalette.accent, FoamyPalette.bandFill)
               property color track: FoamyPalette.divider
               onFractionChanged: requestPaint()
               onAccentChanged: requestPaint()
@@ -248,7 +250,7 @@ PanelKeyCatcher {
             Label {
               visible: root.flowing
               width: parent.width
-              text: root.measure(root.battery.rate, "%1 W")
+              text: root.flowing ? root.measure(root.battery.rate, "%1 W") : ""
               color: FoamyPalette.secondaryText
             }
           }
@@ -284,6 +286,7 @@ PanelKeyCatcher {
                 bordered: true
                 current: selected
                 hasCursor: cursor.at(index)
+                byKeys: cursor.byKeys
                 opacity: root.busy ? FoamyStyle.disabledOpacity : 1
                 onHovered: cursor.hover(index)
                 onClicked: if (!root.busy)
@@ -367,7 +370,7 @@ PanelKeyCatcher {
           Label {
             Layout.fillWidth: true
             text: root.error
-            color: Commons.Color.urgent
+            color: FoamyPalette.onSurface(FoamyPalette.error)
             font.pixelSize: FoamyStyle.font.bodySmall
             Accessible.role: Accessible.AlertMessage
             Accessible.name: text
@@ -377,6 +380,7 @@ PanelKeyCatcher {
             iconName: "refresh-cw"
             foreground: FoamyPalette.secondaryText
             hasCursor: cursor.at(root.retryStop)
+            cursorByKeys: cursor.byKeys
             enabled: !root.busy
             onHoveredChanged: if (hovered)
               cursor.hover(root.retryStop)

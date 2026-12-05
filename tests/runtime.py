@@ -43,8 +43,7 @@ dim accent still draws the hero ring stroke at 4.5:1 on the header band.
 
   python3 tests/runtime.py
 
-Runs on Omarchy 4.5: the installed /usr/share/omarchy/shell, or the tree in
-FOAMY_HOST_45.
+Runs on the installed Omarchy shell and configured FOAMY_HOST_45 or FOAMY_HOST_46 trees.
 
 Uses foamy-kit's preview harness (FOAMY_KIT, default ~/GitHub/Personal/foamy-kit):
 temp HOME/XDG dirs, no Wayland/Hyprland variables, no host scripts run. The
@@ -61,8 +60,6 @@ from pathlib import Path
 
 plugin = Path(__file__).resolve().parents[1]
 kit = Path(os.environ.get("FOAMY_KIT", Path.home() / "GitHub/Personal/foamy-kit"))
-# The installed shell is 4.5; set before the harness reads it.
-os.environ.setdefault("FOAMY_HOST_45", "/usr/share/omarchy/shell")
 sys.path.insert(0, str(kit / "preview"))
 import harness  # noqa: E402
 
@@ -1019,9 +1016,14 @@ def finish(r, name, problems=()):
             print("  host command:", line)
         for line in problems:
             print("  FAIL:", line)
-    print(f"{name}: {'pass' if ok else 'FAIL'}")
+    print(f"{name} ({r.host_name}): {'pass' if ok else 'FAIL'}")
     r.cleanup()
     return ok
 
 
-sys.exit(0 if all([run("4.5"), run_failed_start("4.5"), run_read_errors("4.5"), run_view("4.5")]) else 1)
+results = [
+    check(host)
+    for host in harness.available_hosts(what="power runtime")
+    for check in (run, run_failed_start, run_read_errors, run_view)
+]
+sys.exit(0 if all(results) else 1)

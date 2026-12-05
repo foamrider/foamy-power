@@ -1,8 +1,8 @@
 """Exercise the real action helper and Omarchy's battery service with isolated power fixtures.
 
 The battery service, Commons and the two power-profile scripts
-(omarchy-powerprofiles-set and -list) come from the installed Omarchy
-(OMARCHY_PATH, default /usr/share/omarchy). Its QML is loaded with UPower and
+(omarchy-powerprofiles-set and -list) come from the selected Omarchy tree
+(OMARCHY_PATH or the configured test host, default /usr/share/omarchy). Its QML is loaded with UPower and
 power-profiles-daemon mocked; `busctl` and `powerprofilesctl` are fakes, every
 other Omarchy script is a foamy-kit hostenv stub that only logs (and
 `omarchy-shell` reaches this test's shell alone), and HOME, the XDG
@@ -14,6 +14,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import shlex
 import shutil
 import subprocess
 import sys
@@ -25,7 +26,9 @@ sys.path.insert(0, str(kit / "preview"))
 import harness  # noqa: E402
 import hostenv  # noqa: E402
 
-omarchy = Path(os.environ["OMARCHY_PATH"]) if os.environ.get("OMARCHY_PATH") else hostenv.root()
+omarchy = Path(os.environ.get("OMARCHY_PATH") or os.environ.get("OMARCHY_TEST_ROOT") or hostenv.root()).resolve()
+# hostenv.make must expose the same shell and defaults as the service under test.
+os.environ["OMARCHY_TEST_ROOT"] = str(omarchy)
 # A short name: qs's IPC socket (<runtime>/quickshell/by-id/<id>/ipc.sock)
 # must fit a unix socket path (107 bytes), and TMPDIR may be long.
 base = Path(tempfile.mkdtemp(prefix="fp-int-"))
@@ -59,10 +62,17 @@ env = {
 # the scripts under test run for real; every other Omarchy script (a later
 # version of these may call more) is a stub that logs the call, checked below.
 hostenv.isolate(env, base)
-real = {
-    name: f'#!/bin/sh\nexec "{omarchy / "bin" / name}" "$@"\n'
-    for name in ("omarchy-powerprofiles-set", "omarchy-powerprofiles-list")
-}
+real = {}
+for name in ("omarchy-powerprofiles-set", "omarchy-powerprofiles-list"):
+    script = omarchy / "bin" / name
+    # Pacman stores an absolute /usr/bin link even in extracted packages.
+    if script.is_symlink() and script.readlink() == Path("/usr/bin") / name:
+        if omarchy.parts[-3:] != ("usr", "share", "omarchy"):
+            raise ValueError(f"cannot locate the package binary for {script}")
+        script = omarchy.parents[1] / "bin" / name
+    if not script.is_file():
+        raise FileNotFoundError(script)
+    real[name] = f'#!/bin/sh\nexec {shlex.quote(str(script))} "$@"\n'
 env.update(hostenv.make(base, app, env, stubs=real))
 env["PATH"] = f"{bin_dir}:{env['PATH']}"
 # Temporary XDG directories: 4.5's Commons reads the language from the config home.

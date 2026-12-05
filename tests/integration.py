@@ -25,7 +25,7 @@ sys.path.insert(0, str(kit / "preview"))
 import harness  # noqa: E402
 import hostenv  # noqa: E402
 
-omarchy = Path(os.environ.get("OMARCHY_PATH", "/usr/share/omarchy"))
+omarchy = Path(os.environ["OMARCHY_PATH"]) if os.environ.get("OMARCHY_PATH") else hostenv.root()
 # A short name: qs's IPC socket (<runtime>/quickshell/by-id/<id>/ipc.sock)
 # must fit a unix socket path (107 bytes), and TMPDIR may be long.
 base = Path(tempfile.mkdtemp(prefix="fp-int-"))
@@ -105,7 +105,7 @@ service = (service_source / "Service.qml").read_text()
 # UPower and PowerProfiles become Mock.State; the enum values are Quickshell's.
 for old, new in [
     ("import Quickshell.Services.UPower", 'import "mocks" as Mock'),
-    ("UPowerDeviceState.Discharging", "2"),
+    ("UPowerDeviceState.", "UPowerEnums.UPowerDeviceState."),
     ("PowerProfile.PowerSaver", "0"),
     ("PowerProfile.Performance", "2"),
     ("target: PowerProfiles", "target: Mock.State"),
@@ -115,7 +115,7 @@ for old, new in [
 ]:
     assert old in service, f"{service_source}/Service.qml changed shape: no {old!r}"
     service = service.replace(old, new)
-(app / "Service.qml").write_text(service)
+(app / "Service.qml").write_text("import Quickshell.Services.UPower as UPowerEnums\n" + service)
 shutil.copy(service_source / "BatteryModel.js", app)
 (app / "Commons").symlink_to(omarchy / "shell/Commons", target_is_directory=True)
 mocks = app / "mocks"

@@ -1,6 +1,6 @@
 # Foamy Power
 
-Battery status and power profiles for Omarchy 4.5.
+Battery status and power profiles for Omarchy 4.5 or 4.6.
 
 ![Foamy Power panel: battery charging at 41%, power profile choices and battery details](preview.png)
 
@@ -8,7 +8,7 @@ The stock **Super+Ctrl+P** shortcut opens Foamy Power when enabled. The plugin d
 
 ## Install
 
-Requires Omarchy 4.5, UPower, power-profiles-daemon, `busctl`
+Requires Omarchy 4.5 or 4.6, UPower, power-profiles-daemon, `busctl`
 (systemd), an x86_64 or aarch64 CPU for profile changes (the plugin ships a
 prebuilt static helper for both; on other CPUs the widget still shows
 readings and says the helper isn't available), and the Omarchy font's Nerd

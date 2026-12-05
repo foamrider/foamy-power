@@ -5,7 +5,7 @@
 crate native
 binary foamy-power-helper
 toolchain 1.99.1
-kit 0.18.0
+kit 0.18.1
 source a55ddcd4c40044de4cfcbd7b110b7d2f0d4e2215284d1cfab00458cff84ac306
 8a4c939519c6c46056b19ef6cda352233009ee8341169c72d84f761009822601  bin/aarch64/foamy-power-helper
 b582f56dd7f29a8f49df181015b6cf50209c1e02e279d71c705ad334d47d8263  bin/x86_64/foamy-power-helper

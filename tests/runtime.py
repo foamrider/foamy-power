@@ -43,8 +43,7 @@ dim accent still draws the hero ring stroke at 4.5:1 on the header band.
 
   python3 tests/runtime.py
 
-Runs on Omarchy 4.5: the installed /usr/share/omarchy/shell, or the tree in
-FOAMY_HOST_45.
+Runs on the installed Omarchy shell and configured FOAMY_HOST_45 or FOAMY_HOST_46 trees.
 
 Uses foamy-kit's preview harness (FOAMY_KIT, default ~/GitHub/Personal/foamy-kit):
 temp HOME/XDG dirs, no Wayland/Hyprland variables, no host scripts run. The
@@ -61,8 +60,6 @@ from pathlib import Path
 
 plugin = Path(__file__).resolve().parents[1]
 kit = Path(os.environ.get("FOAMY_KIT", Path.home() / "GitHub/Personal/foamy-kit"))
-# The installed shell is 4.5; set before the harness reads it.
-os.environ.setdefault("FOAMY_HOST_45", "/usr/share/omarchy/shell")
 sys.path.insert(0, str(kit / "preview"))
 import harness  # noqa: E402
 
@@ -328,16 +325,19 @@ ShellRoot {
       var body = lead.popup.bodyItem
       body.panelOpened()
       for (var i = 0; i < 4; i++) body.moveRequested(0, 1)
-      body.activateRequested()
+      body.forceActiveFocus()
+      ev.keyClick(Qt.Key_Return, Qt.NoModifier, -1)
       if (!check(service.actionError === "" && !lead.editingSettings, "Enter on Retry clears the error: " + JSON.stringify(service.actionError) + ", settings " + lead.editingSettings)) return
       // Without the error the cursor is on Settings.
-      body.activateRequested()
+      body.forceActiveFocus()
+      ev.keyClick(Qt.Key_Return, Qt.NoModifier, -1)
       waitThen(function() { return lead.editingSettings }, 10000, "Enter on Settings opens it", function() {
         lead.closeSettings()
         waitThen(function() { return !lead.editingSettings }, 10000, "Settings closes again", function() {
           body.panelOpened()
           body.moveRequested(0, 1)
-          body.activateRequested()
+          body.forceActiveFocus()
+          ev.keyClick(Qt.Key_Return, Qt.NoModifier, -1)
           waitThen(function() { return !service.busy && service.actionError !== "" }, 20000, "Enter on a profile runs the helper", function() {
             body.textKey("r", Qt.ControlModifier)
             if (!check(service.actionError !== "", "Ctrl+R does nothing")) return
@@ -458,6 +458,7 @@ ShellRoot {
 # 127), the dropdown must show the saved default again at once. With all
 # commands installed, the widget must recover.
 FAILED_START = r"""import QtQuick
+import QtTest
 import Quickshell
 import qs.Ui
 import "harness"
@@ -469,6 +470,7 @@ ShellRoot {
   FloatingWindow {
     implicitWidth: 1920; implicitHeight: 1080
     ScreenSim { }
+    Item { TestEvent { id: ev } }
     Plugin.Panel { id: one; x: 1400; y: 4; width: 30; height: 26 }
   }
   MockBar { id: bar; shell: QtObject { function updateEntryInline(id, settings) { return true } } }
@@ -553,7 +555,8 @@ ShellRoot {
       var body = one.popup.bodyItem
       body.panelOpened()
       for (var i = 0; i < 3; i++) body.moveRequested(0, 1)
-      body.activateRequested()
+      body.forceActiveFocus()
+      ev.keyClick(Qt.Key_Return, Qt.NoModifier, -1)
       // A second request while the first runs is dropped, not queued. It asks
       // for another profile, so the result shows that the keys made the change:
       // with a dead Enter key, Balanced would become active.
@@ -1013,9 +1016,14 @@ def finish(r, name, problems=()):
             print("  host command:", line)
         for line in problems:
             print("  FAIL:", line)
-    print(f"{name}: {'pass' if ok else 'FAIL'}")
+    print(f"{name} ({r.host_name}): {'pass' if ok else 'FAIL'}")
     r.cleanup()
     return ok
 
 
-sys.exit(0 if all([run("4.5"), run_failed_start("4.5"), run_read_errors("4.5"), run_view("4.5")]) else 1)
+results = [
+    check(host)
+    for host in harness.available_hosts(what="power runtime")
+    for check in (run, run_failed_start, run_read_errors, run_view)
+]
+sys.exit(0 if all(results) else 1)

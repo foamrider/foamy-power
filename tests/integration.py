@@ -1,4 +1,4 @@
-"""Exercise the real action helper and Omarchy 4.5's battery service with isolated power fixtures.
+"""Exercise the real action helper and Omarchy's battery service with isolated power fixtures.
 
 The battery service, Commons and the two power-profile scripts
 (omarchy-powerprofiles-set and -list) come from the installed Omarchy
@@ -122,7 +122,19 @@ mocks = app / "mocks"
 mocks.mkdir()
 (mocks / "qmldir").write_text("module Mock\nsingleton State 1.0 State.qml\n")
 (mocks / "State.qml").write_text(
-    "pragma Singleton\nimport QtQuick\nQtObject { property bool onBattery:false; property int profile:1; property var displayDevice:({isPresent:true,percentage:0.68,state:2}) }\n"
+    """pragma Singleton
+import QtQuick
+
+QtObject {
+  property bool onBattery: false
+  property int profile: 1
+  readonly property QtObject displayDevice: QtObject {
+    property bool isPresent: true
+    property real percentage: 0.68
+    property int state: 2
+  }
+}
+"""
 )
 (app / "shell.qml").write_text("""import QtQuick
 import Quickshell

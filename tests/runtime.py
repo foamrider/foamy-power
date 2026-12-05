@@ -328,16 +328,16 @@ ShellRoot {
       var body = lead.popup.bodyItem
       body.panelOpened()
       for (var i = 0; i < 4; i++) body.moveRequested(0, 1)
-      body.activateRequested()
+      body.activateRequested(Qt.NoModifier)
       if (!check(service.actionError === "" && !lead.editingSettings, "Enter on Retry clears the error: " + JSON.stringify(service.actionError) + ", settings " + lead.editingSettings)) return
       // Without the error the cursor is on Settings.
-      body.activateRequested()
+      body.activateRequested(Qt.NoModifier)
       waitThen(function() { return lead.editingSettings }, 10000, "Enter on Settings opens it", function() {
         lead.closeSettings()
         waitThen(function() { return !lead.editingSettings }, 10000, "Settings closes again", function() {
           body.panelOpened()
           body.moveRequested(0, 1)
-          body.activateRequested()
+          body.activateRequested(Qt.NoModifier)
           waitThen(function() { return !service.busy && service.actionError !== "" }, 20000, "Enter on a profile runs the helper", function() {
             body.textKey("r", Qt.ControlModifier)
             if (!check(service.actionError !== "", "Ctrl+R does nothing")) return
@@ -553,7 +553,7 @@ ShellRoot {
       var body = one.popup.bodyItem
       body.panelOpened()
       for (var i = 0; i < 3; i++) body.moveRequested(0, 1)
-      body.activateRequested()
+      body.activateRequested(Qt.NoModifier)
       // A second request while the first runs is dropped, not queued. It asks
       // for another profile, so the result shows that the keys made the change:
       // with a dead Enter key, Balanced would become active.

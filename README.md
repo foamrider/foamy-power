@@ -41,7 +41,10 @@ use Omarchy’s existing files in `~/.local/state/omarchy/powerprofiles` (or the
 configured state directory), written atomically. The plugin's action lock lives
 in `$XDG_RUNTIME_DIR/foamy-power.lock` (without a private runtime directory
 of your own, `~/.cache/foamy-power/action.lock`), never in Omarchy's state
-directory.
+directory. If the helper replaces the default file but cannot sync its
+directory, it checks the file. When the requested default is visible, the panel
+keeps that choice and warns that it may be lost on restart. The helper applies
+it only when that power source is active.
 Plugging in or unplugging applies the matching default.
 Charge limits and cycle counts are read from sysfs when available; the plugin
 does not change them.
@@ -79,7 +82,9 @@ tests/validate.sh --ci    # what CI runs: no Quickshell or Omarchy host
 ```
 
 [tests/suite.sh](tests/suite.sh) runs the model, native helper and offscreen
-integration tests. The helper tests use a fake `busctl`.
+integration tests. The helper tests use a fake `busctl`. On a native Linux
+host with GDB, run the directory-sync fault test with
+`FOAMY_TEST_FSYNC=1 python3 -I tests/test_power_action.py ProfileTests.test_directory_sync_error_after_rename`.
 
 integration.py and runtime.py need foamy-kit (`FOAMY_KIT`, default
 `~/GitHub/Personal/foamy-kit`) for its preview harness and hostenv helpers.

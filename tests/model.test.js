@@ -102,6 +102,11 @@ test('busctl profile replies', () => {
     `${line('s','performance')}\n${list(['balanced'])}`,
     `${line('s',1)}\n${list(['balanced'])}`,
     line('s','balanced'),
+    reply + '{}',
+    `${line('b','balanced')}\n${list(['balanced'])}`,
+    `${line('s','balanced')}\n${line('as',[{Profile:{type:'s',data:'balanced'}}])}`,
+    ...[{type:'s',data:12},{type:'b',data:'turbo'},{data:'turbo'}].map(
+      profile=>`${line('s','balanced')}\n${line('aa{sv}',[{Profile:{type:'s',data:'balanced'}},{Profile:profile}])}`),
     // One entry without a profile name spoils the reply, as for the helper:
     // the popup must not offer profiles that every action then refuses.
     ...[{},{Driver:{type:'s',data:'x'}},{Profile:{type:'s'}},{Profile:'balanced'},null,'balanced'].map(

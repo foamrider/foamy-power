@@ -41,7 +41,10 @@ use Omarchy’s existing files in `~/.local/state/omarchy/powerprofiles` (or the
 configured state directory), written atomically. The plugin's action lock lives
 in `$XDG_RUNTIME_DIR/foamy-power.lock` (without a private runtime directory
 of your own, `~/.cache/foamy-power/action.lock`), never in Omarchy's state
-directory.
+directory. If the helper replaces the default file but cannot sync its
+directory, it checks the file. When the requested default is visible, the panel
+keeps that choice and warns that it may be lost on restart. The helper applies
+it only when that power source is active.
 Plugging in or unplugging applies the matching default.
 Charge limits and cycle counts are read from sysfs when available; the plugin
 does not change them.
@@ -78,18 +81,10 @@ tests/validate.sh         # everything, on the Omarchy host
 tests/validate.sh --ci    # what CI runs: no Quickshell or Omarchy host
 ```
 
-`tests/suite.sh [--ci] [--fast]` runs the repository's own tests, which can
-also run one by one:
-
-```sh
-node tests/model.test.js
-node tests/i18n.test.cjs            # catalogs, including every helper reply
-python3 -I tests/test_power_action.py   # helper as a process, fake busctl
-FOAMY_HELPER='["bin/aarch64/foamy-power-helper"]' python3 -I tests/test_power_action.py  # via qemu binfmt
-python3 tests/integration.py        # helper + the installed 4.5 battery service, stubbed busctl
-python3 tests/runtime.py            # offscreen on 4.5
-python3 "$FOAMY_KIT/preview/i18n_runtime.py" .   # catalogs, live language switch
-```
+[tests/suite.sh](tests/suite.sh) runs the model, native helper and offscreen
+integration tests. The helper tests use a fake `busctl`. On a native Linux
+host with GDB, run the directory-sync fault test with
+`FOAMY_TEST_FSYNC=1 python3 -I tests/test_power_action.py ProfileTests.test_directory_sync_error_after_rename`.
 
 integration.py and runtime.py need foamy-kit (`FOAMY_KIT`, default
 `~/GitHub/Personal/foamy-kit`) for its preview harness and hostenv helpers.
@@ -98,9 +93,7 @@ The tests target Omarchy 4.5: the installed `/usr/share/omarchy` (set
 `OMARCHY_PATH` for another tree, or `FOAMY_HOST_45` for another shell in
 `runtime.py`).
 
-Shared components come from [foamy-kit](https://github.com/foamrider/foamy-kit)
-as stamped copies in `kit/`; don't edit them here. `preview/Preview.qml`
-renders mock states with the kit's preview harness.
+`preview/Preview.qml` supplies the mock states for the kit preview harness.
 
 ## Verifying the helper binaries
 

@@ -76,14 +76,18 @@ function normalizeBattery(display, packs, source) {
 // JSON lines. Throws when the daemon's reply is unusable, also for a list
 // entry without a Profile value: the helper refuses such a reply too.
 function parseProfiles(text) {
-  var lines = String(text || "").trim().split("\n")
-  if (lines.length < 2) throw new Error("Invalid power profiles")
-  var active = JSON.parse(lines[0]).data
-  var listed = JSON.parse(lines[1]).data
-  if (typeof active !== "string" || !Array.isArray(listed)) throw new Error("Invalid power profiles")
-  var names = listed.map(function(p) {
-    if (!p || !p.Profile || p.Profile.data === undefined) throw new Error("Invalid power profiles")
-    return p.Profile.data
+  var lines = text.trim().split("\n").filter(function(line) { return line.trim() !== "" })
+  if (lines.length !== 2) throw new Error("Invalid power profiles")
+  var activeRecord = JSON.parse(lines[0])
+  var listRecord = JSON.parse(lines[1])
+  if (!activeRecord || activeRecord.type !== "s" || typeof activeRecord.data !== "string"
+      || !listRecord || listRecord.type !== "aa{sv}" || !Array.isArray(listRecord.data))
+    throw new Error("Invalid power profiles")
+  var active = activeRecord.data
+  var names = listRecord.data.map(function(entry) {
+    var profile = entry && entry.Profile
+    if (!profile || profile.type !== "s" || typeof profile.data !== "string") throw new Error("Invalid power profiles")
+    return profile.data
   })
   var profiles = PROFILES.filter(function(p) { return names.indexOf(p) >= 0 })
   if (!profiles.length || profiles.indexOf(active) < 0) throw new Error("Invalid power profiles")

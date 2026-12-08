@@ -34,6 +34,8 @@
   "Cut": "Klipp ut",
   "Cycle counts are per battery; no combined value is available.": "Ladesykluser gjelder hvert batteri; en samlet verdi er ikke tilgjengelig.",
   "Default power profiles": "Standard strømprofiler",
+  "The default is visible, but it may not survive a restart. Try saving again.": "Standardprofilen er synlig, men den kan gå tapt ved omstart. Prøv å lagre igjen.",
+  "The default is visible, but it may not survive a restart and the active profile could not be applied. Try saving again.": "Standardprofilen er synlig, men den kan gå tapt ved omstart. Den aktive profilen kunne heller ikke brukes. Prøv å lagre igjen.",
   "Default saved, but the active profile could not be applied. Try again.": "Standarden er lagret, men den aktive profilen kunne ikke brukes. Prøv igjen.",
   "Discharging at": "Strømforbruk",
   "Full capacity": "Full kapasitet",

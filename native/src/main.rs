@@ -38,6 +38,7 @@
 //! | `PROFILE_UNAVAILABLE` | This power profile is not available on this machine. |
 //! | `SOURCE_UNSTABLE` | Power source keeps changing. Try again when it is stable. |
 //! | `DEFAULT_SAVED_APPLY_FAILED` | Default saved, but the active profile could not be applied. Try again. |
+//! | `DEFAULT_DURABILITY_UNCONFIRMED` | The requested default is visible, but persistence across restart is uncertain. The message also reports an apply failure when applicable. |
 //! | `STATE_WRITE_FAILED` | Cannot save power-profile state. Check directory permissions. |
 //!
 //! # Steps
@@ -52,8 +53,9 @@
 //! 2. Read the profiles: `busctl --system --json=short get-property
 //!    net.hadess.PowerProfiles /net/hadess/PowerProfiles
 //!    net.hadess.PowerProfiles ActiveProfile Profiles` (never
-//!    `powerprofilesctl`). Line 1 is `{"data":<active>}`, line 2
-//!    `{"data":[{"Profile":{"data":<name>}},…]}`; anything else, or an
+//!    `powerprofilesctl`). Exactly two nonempty records: a string (`s`)
+//!    and a profile array (`aa{sv}`) with a string `Profile` in every entry.
+//!    Malformed records, or an
 //!    active profile outside the known ones the daemon lists, is
 //!    `PROFILES_UNAVAILABLE`. A requested profile the daemon doesn't list is
 //!    `PROFILE_UNAVAILABLE`.
@@ -67,7 +69,7 @@
 //!    <profile>`, then restore (below).
 //!    `default`: write `<profile>\n` to `<state>/<source>` (below), then
 //!    re-read the source, run `omarchy-powerprofiles-set <source>` if it is
-//!    the current one, and restore. Any failure after the write is
+//!    the current one, and restore. Any apply failure after a durable write is
 //!    `DEFAULT_SAVED_APPLY_FAILED`.
 //! 5. Restore: a cable transition during the action wins over it. Up to 3
 //!    times: re-read the source; unchanged ends the action; changed runs
@@ -85,9 +87,14 @@
 //! helper, which also wrote mode 0600: an existing `<state>/<source>` that is
 //! a symlink or not owned by this user, or a `<state>` that is not owned by
 //! this user or is writable by everyone without the sticky bit, is refused
-//! (`STATE_WRITE_FAILED`) instead of replaced; a group-writable `<state>` of
-//! this user's own (umask 002) is accepted. Any other file error is
-//! `STATE_WRITE_FAILED` too.
+//! instead of replaced; a group-writable `<state>` of
+//! this user's own (umask 002) is accepted. A failure before rename returns
+//! `STATE_WRITE_FAILED` without applying a profile. Only after rename can a
+//! directory sync error leave the new bytes visible. In that case a bounded
+//! regular-file read under the action lock checks the visible bytes. An exact
+//! match is reconciled with the current source and reported as
+//! `DEFAULT_DURABILITY_UNCONFIRMED`; a different, missing or unreadable
+//! file is `STATE_WRITE_FAILED`. A symlink can never confirm the choice.
 //!
 //! # Children
 //!
@@ -132,6 +139,9 @@ const MAX_OUTPUT: usize = 256 * 1024;
 const SOURCE_TRIES: usize = 3;
 
 const PROFILES_UNAVAILABLE: &str = "Power profiles are unavailable. Check power-profiles-daemon.";
+const DURABILITY_UNCONFIRMED: &str =
+    "The default is visible, but it may not survive a restart. Try saving again.";
+const DURABILITY_AND_APPLY_FAILED: &str = "The default is visible, but it may not survive a restart and the active profile could not be applied. Try saving again.";
 const INVALID_RESPONSE: &str = "Invalid response from UPower.";
 
 fn failure(code: &str, message: &str) -> Failure {
@@ -235,38 +245,45 @@ fn field<'a>(value: &'a Value, name: &str) -> Option<&'a Value> {
     value.as_object()?.get(name)
 }
 
+fn typed_data<'a>(record: &'a Value, signature: &str) -> Option<&'a Value> {
+    if field(record, "type")?.as_str()? != signature {
+        return None;
+    }
+    field(record, "data")
+}
+
 /// The known profiles the daemon lists, in `PROFILES` order, and the active
 /// one, from `busctl --json=short get-property … ActiveProfile Profiles`.
 fn parse_profiles(output: &str) -> Result<(Vec<&'static str>, &'static str), Failure> {
     let unavailable = || failure("PROFILES_UNAVAILABLE", PROFILES_UNAVAILABLE);
-    let lines: Vec<Value> = output
-        .lines()
-        .filter(|line| !line.trim().is_empty())
-        .map(serde_json::from_str)
-        .collect::<Result<_, _>>()
-        .map_err(|_| unavailable())?;
-    let active = lines
-        .first()
-        .and_then(|line| field(line, "data"))
+    let mut lines = output.lines().filter(|line| !line.trim().is_empty());
+    let mut record = || -> Result<Value, Failure> {
+        serde_json::from_str(lines.next().ok_or_else(unavailable)?).map_err(|_| unavailable())
+    };
+    let active = record()?;
+    let profiles = record()?;
+    if lines.next().is_some() {
+        return Err(unavailable());
+    }
+    let active = typed_data(&active, "s")
+        .and_then(Value::as_str)
         .ok_or_else(unavailable)?;
-    let entries = lines
-        .get(1)
-        .and_then(|line| field(line, "data"))
+    let entries = typed_data(&profiles, "aa{sv}")
         .and_then(Value::as_array)
         .ok_or_else(unavailable)?;
-    let listed: Vec<&Value> = entries
+    let listed = entries
         .iter()
-        .map(|entry| field(entry, "Profile").and_then(|profile| field(profile, "data")))
-        .collect::<Option<_>>()
+        .map(|entry| typed_data(field(entry, "Profile")?, "s")?.as_str())
+        .collect::<Option<Vec<_>>>()
         .ok_or_else(unavailable)?;
-    let available: Vec<&'static str> = PROFILES
+    let available: Vec<_> = PROFILES
         .into_iter()
-        .filter(|&profile| listed.iter().any(|name| name.as_str() == Some(profile)))
+        .filter(|name| listed.contains(name))
         .collect();
     let active = available
         .iter()
         .copied()
-        .find(|&profile| active.as_str() == Some(profile))
+        .find(|&profile| active == profile)
         .ok_or_else(unavailable)?;
     Ok((available, active))
 }
@@ -437,17 +454,47 @@ fn action_lock(env: Env) -> Result<FileLock, Failure> {
         })
 }
 
-fn atomic_default(dir: &Path, source: Source, profile: &str) -> Result<(), Failure> {
+#[derive(Clone, Copy)]
+enum DefaultSave {
+    Durable,
+    VisibleAfterError,
+}
+
+fn atomic_default(dir: &Path, source: Source, profile: &str) -> Result<DefaultSave, Failure> {
     DirBuilder::new()
         .recursive(true)
         .create(dir)
         .map_err(|_| state_write_failed())?;
-    fs::write_atomic(
-        &dir.join(source.name()),
-        format!("{profile}\n").as_bytes(),
-        0o600,
-    )
-    .map_err(|_| state_write_failed())
+    let path = dir.join(source.name());
+    let contents = format!("{profile}\n");
+    let Err(error) = fs::write_atomic(&path, contents.as_bytes(), 0o600) else {
+        return Ok(DefaultSave::Durable);
+    };
+    // Pinned foamy-kit 0.18.1 emits this path-specific prefix only after rename.
+    // Replace it when write_atomic exposes the commit phase as a typed outcome.
+    let parent = path.parent().ok_or_else(state_write_failed)?;
+    if !error
+        .to_string()
+        .starts_with(&format!("cannot sync directory {}: ", parent.display()))
+    {
+        return Err(state_write_failed());
+    }
+    match fs::read_file_limited(&path, contents.len() as u64) {
+        Ok(bytes) if bytes == contents.as_bytes() => Ok(DefaultSave::VisibleAfterError),
+        _ => Err(state_write_failed()),
+    }
+}
+
+fn apply_default(source: Source, profile: &str, save: DefaultSave) -> Result<(), Failure> {
+    let current = power_source()?;
+    if current == source {
+        match save {
+            DefaultSave::Durable => apply_source_default(source)?,
+            // Apply the exact choice observed during reconciliation under the action lock.
+            DefaultSave::VisibleAfterError => apply_profile(profile)?,
+        }
+    }
+    restore_if_source_changed(current)
 }
 
 fn change_profile(action: &Action, env: Env) -> Result<Value, Failure> {
@@ -466,21 +513,24 @@ fn change_profile(action: &Action, env: Env) -> Result<Value, Failure> {
             restore_if_source_changed(current)?;
         }
         Some(source) => {
-            atomic_default(&state_directory(env)?, source, action.profile)?;
-            // Persist the inactive source without briefly applying its profile to the current source.
-            let applied = (|| {
-                let current = power_source()?;
-                if current == source {
-                    apply_source_default(current)?;
+            let save = atomic_default(&state_directory(env)?, source, action.profile)?;
+            let applied = apply_default(source, action.profile, save);
+            match save {
+                DefaultSave::Durable => applied.map_err(|_| {
+                    failure(
+                        "DEFAULT_SAVED_APPLY_FAILED",
+                        "Default saved, but the active profile could not be applied. Try again.",
+                    )
+                })?,
+                DefaultSave::VisibleAfterError => {
+                    let message = if applied.is_ok() {
+                        DURABILITY_UNCONFIRMED
+                    } else {
+                        DURABILITY_AND_APPLY_FAILED
+                    };
+                    return Err(failure("DEFAULT_DURABILITY_UNCONFIRMED", message));
                 }
-                restore_if_source_changed(current)
-            })();
-            applied.map_err(|_| {
-                failure(
-                    "DEFAULT_SAVED_APPLY_FAILED",
-                    "Default saved, but the active profile could not be applied. Try again.",
-                )
-            })?;
+            }
         }
     }
     Ok(json!({"ok": true}))
@@ -576,16 +626,16 @@ mod tests {
             "",
             "{}",
             "nope",
-            "{\"data\":\"balanced\"}",
-            "{\"data\":\"balanced\"}\n{\"data\":\"balanced\"}",
-            "{\"data\":\"balanced\"}\n{\"data\":[{\"Profile\":\"balanced\"}]}",
-            "{\"data\":\"balanced\"}\n{\"data\":[[\"balanced\"]]}",
-            "{\"data\":\"turbo\"}\n{\"data\":[{\"Profile\":{\"data\":\"turbo\"}}]}",
-            "{\"data\":\"balanced\"}\n{\"data\":[{\"Profile\":{\"data\":\"performance\"}}]}",
-            "{\"data\":1}\n{\"data\":[{\"Profile\":{\"data\":\"balanced\"}}]}",
-            "[\"balanced\"]\n{\"data\":[{\"Profile\":{\"data\":\"balanced\"}}]}",
+            "{\"type\":\"s\",\"data\":\"balanced\"}",
+            "{\"type\":\"s\",\"data\":\"balanced\"}\n{\"type\":\"aa{sv}\",\"data\":\"balanced\"}",
+            "{\"type\":\"s\",\"data\":\"balanced\"}\n{\"type\":\"aa{sv}\",\"data\":[{\"Profile\":\"balanced\"}]}",
+            "{\"type\":\"s\",\"data\":\"balanced\"}\n{\"type\":\"aa{sv}\",\"data\":[[\"balanced\"]]}",
+            "{\"type\":\"s\",\"data\":\"turbo\"}\n{\"type\":\"aa{sv}\",\"data\":[{\"Profile\":{\"type\":\"s\",\"data\":\"turbo\"}}]}",
+            "{\"type\":\"s\",\"data\":\"balanced\"}\n{\"type\":\"aa{sv}\",\"data\":[{\"Profile\":{\"type\":\"s\",\"data\":\"performance\"}}]}",
+            "{\"type\":\"s\",\"data\":1}\n{\"type\":\"aa{sv}\",\"data\":[{\"Profile\":{\"type\":\"s\",\"data\":\"balanced\"}}]}",
+            "[\"balanced\"]\n{\"type\":\"aa{sv}\",\"data\":[{\"Profile\":{\"type\":\"s\",\"data\":\"balanced\"}}]}",
             // One entry without a name spoils the list; Model.parseProfiles agrees.
-            "{\"data\":\"balanced\"}\n{\"data\":[{\"Profile\":{\"data\":\"balanced\"}},{}]}",
+            "{\"type\":\"s\",\"data\":\"balanced\"}\n{\"type\":\"aa{sv}\",\"data\":[{\"Profile\":{\"type\":\"s\",\"data\":\"balanced\"}},{}]}",
         ] {
             assert_eq!(
                 parse_profiles(reply).unwrap_err().code,

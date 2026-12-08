@@ -279,6 +279,52 @@ class ProfileTests(Helper):
         )
         self.assertEqual(self.state_files(), [])
 
+    def test_policy_refusal_never_applies_an_already_matching_default(self):
+        saved = self.state / "ac"
+        saved.write_text("performance\n")
+        self.state.chmod(0o777)
+        self.addCleanup(self.state.chmod, 0o700)
+        self.assertEqual(self.error("default", "ac", "performance")["code"], "STATE_WRITE_FAILED")
+        self.assertEqual(saved.read_text(), "performance\n")
+        self.assertEqual(self.read_fixture()["active"], "balanced")
+        self.assertEqual(self.side_effects(self.argvs()), [])
+
+    @unittest.skipUnless(
+        os.getenv("FOAMY_TEST_FSYNC") == "1"
+        and HELPER == [str(PLUGIN / "bin" / platform.machine() / "foamy-power-helper")],
+        "set FOAMY_TEST_FSYNC=1 for native directory fsync fault injection with gdb",
+    )
+    def test_directory_sync_error_after_rename(self):
+        # The pinned writer syncs the temporary file, renames it, then syncs
+        # the directory. Pass an invalid fd only to that second fsync.
+        fd = {"x86_64": "$rdi", "aarch64": "$x0"}[platform.machine()]
+        commands = self.base / "inject.gdb"
+        commands.write_text(
+            f"catch syscall fsync\nignore 1 2\nrun default ac performance >reply.json\n"
+            f"set {fd} = -1\ndisable 1\ncontinue\n"
+        )
+        for source, apply_fails in (("ac", False), ("battery", False), ("ac", True)):
+            with self.subTest(source=source, apply_fails=apply_fails):
+                saved = self.state / "ac"
+                saved.write_text("balanced\n")
+                self.write_fixture(sources=[source], active="balanced", fail=["set-property"] if apply_fails else [])
+                subprocess.run(
+                    [shutil.which("gdb") or "gdb", "-nx", "-batch", "-x", str(commands), "--args", *HELPER],
+                    env={**self.env, "SHELL": "/bin/sh"},
+                    cwd=self.base,
+                    capture_output=True,
+                    timeout=15,
+                    check=True,
+                )
+                reply = json.loads((self.base / "reply.json").read_text())
+                self.assertFalse(reply["ok"])
+                self.assertEqual(reply["error"]["code"], "DEFAULT_DURABILITY_UNCONFIRMED")
+                self.assertEqual("could not be applied" in reply["error"]["message"], apply_fails)
+                self.assertEqual(saved.read_text(), "performance\n")
+                self.assertEqual(
+                    self.read_fixture()["active"], "performance" if source == "ac" and not apply_fails else "balanced"
+                )
+
     def test_failed_apply_reports_saved_default(self):
         self.write_fixture(fail=["omarchy-powerprofiles-set"])
         self.assertEqual(
@@ -390,13 +436,13 @@ class ProfileTests(Helper):
     def test_default_refuses_a_symlinked_target(self):
         # A planted link must not redirect the write to another file.
         outside = self.base / "outside"
-        outside.write_text("keep\n")
+        outside.write_text("balanced\n")
         (self.state / "ac").symlink_to(outside)
         self.assertEqual(
             self.error("default", "ac", "balanced"),
             {"code": "STATE_WRITE_FAILED", "message": "Cannot save power-profile state. Check directory permissions."},
         )
-        self.assertEqual(outside.read_text(), "keep\n")
+        self.assertEqual(outside.read_text(), "balanced\n")
         self.assertTrue((self.state / "ac").is_symlink())
         self.assertEqual(self.state_files(), ["ac"])
         self.assertEqual(self.read_fixture()["applied"], [])
@@ -430,10 +476,17 @@ class BoundaryTests(Helper):
         self.assertEqual(self.read_fixture()["active"], "power-saver")
 
     def test_unusable_profiles_reply(self):
+        active = '{"type":"s","data":"balanced"}'
+        listed = '{"type":"aa{sv}","data":[{"Profile":{"type":"s","data":"balanced"}}]}'
         for reply in (
             "",
             "{}",
             "not json\n",
+            f"{active}\n{listed}\n{{}}",
+            '{"type":"b","data":"balanced"}\n' + listed,
+            f"{active}\n{listed.replace('aa{sv}', 'as')}",
+            active
+            + '\n{"type":"aa{sv}","data":[{"Profile":{"type":"s","data":"balanced"}},{"Profile":{"type":"s","data":42}}]}',
             '{"type":"s","data":"turbo"}\n{"type":"aa{sv}","data":[]}',
             '{"type":"s","data":"balanced"}\n{"type":"aa{sv}","data":[{"Driver":{"type":"s","data":"x"}}]}',
             '{"type":"s","data":"balanced"}\n',

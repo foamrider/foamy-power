@@ -78,18 +78,8 @@ tests/validate.sh         # everything, on the Omarchy host
 tests/validate.sh --ci    # what CI runs: no Quickshell or Omarchy host
 ```
 
-`tests/suite.sh [--ci] [--fast]` runs the repository's own tests, which can
-also run one by one:
-
-```sh
-node tests/model.test.js
-node tests/i18n.test.cjs            # catalogs, including every helper reply
-python3 -I tests/test_power_action.py   # helper as a process, fake busctl
-FOAMY_HELPER='["bin/aarch64/foamy-power-helper"]' python3 -I tests/test_power_action.py  # via qemu binfmt
-python3 tests/integration.py        # helper + the installed 4.5 battery service, stubbed busctl
-python3 tests/runtime.py            # offscreen on 4.5
-python3 "$FOAMY_KIT/preview/i18n_runtime.py" .   # catalogs, live language switch
-```
+[tests/suite.sh](tests/suite.sh) runs the model, native helper and offscreen
+integration tests. The helper tests use a fake `busctl`.
 
 integration.py and runtime.py need foamy-kit (`FOAMY_KIT`, default
 `~/GitHub/Personal/foamy-kit`) for its preview harness and hostenv helpers.
@@ -98,9 +88,7 @@ The tests target Omarchy 4.5: the installed `/usr/share/omarchy` (set
 `OMARCHY_PATH` for another tree, or `FOAMY_HOST_45` for another shell in
 `runtime.py`).
 
-Shared components come from [foamy-kit](https://github.com/foamrider/foamy-kit)
-as stamped copies in `kit/`; don't edit them here. `preview/Preview.qml`
-renders mock states with the kit's preview harness.
+`preview/Preview.qml` supplies the mock states for the kit preview harness.
 
 ## Verifying the helper binaries
 

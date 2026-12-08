@@ -123,7 +123,7 @@ QtObject {
       var parsed = Model.parseProfiles(text)
       profiles = parsed.profiles
       // A change signal that arrived during the read is newer than its reply.
-      if (probeSignals === profileSignals || !profilesKnown)
+      if (probeSignals === profileSignals)
         active = parsed.active
       profilesKnown = true
       profilesError = ""
@@ -175,10 +175,7 @@ QtObject {
     runAction(["default", source, profile])
   }
 
-  // A failed default save leaves `defaults` as it was; the settings page
-  // needs to know which pick failed to show the saved default again. Not
-  // sent when the helper saved the default and only its apply failed: then
-  // `defaults` follows the state file to the pick.
+  // Release the pending pick when the helper could not confirm it on disk.
   signal defaultFailed(string source, string profile)
   property var actionArgs: []
 
@@ -192,9 +189,9 @@ QtObject {
     actionProcess.running = true
   }
 
-  function failAction(message, saved) {
+  function failAction(message, visibleOnDisk) {
     actionError = message
-    if (actionArgs[0] === "default" && !saved)
+    if (actionArgs[0] === "default" && !visibleOnDisk)
       defaultFailed(actionArgs[1], actionArgs[2])
   }
   // Each action ends here once, like finishProbe: a wrapper that couldn't
@@ -209,18 +206,18 @@ QtObject {
       return
     }
     var failure = ""
-    var saved = false
+    var visibleOnDisk = false
     try {
       var response = JSON.parse(text)
       if (code !== 0 || response.ok !== true) {
         failure = response.error && typeof response.error.message === "string" ? response.error.message : "Power action failed. Try again."
-        saved = !!response.error && response.error.code === "DEFAULT_SAVED_APPLY_FAILED"
+        visibleOnDisk = !!response.error && (response.error.code === "DEFAULT_SAVED_APPLY_FAILED" || response.error.code === "DEFAULT_DURABILITY_UNCONFIRMED")
       }
     } catch (error) {
       failure = "Power action failed. Try again."
     }
     if (failure !== "")
-      failAction(failure, saved)
+      failAction(failure, visibleOnDisk)
     if (hasMembers) {
       acFile.reload()
       batteryFile.reload()
@@ -257,17 +254,19 @@ QtObject {
     syncMembers()
   }
 
-  // busctl bounds itself: sd-bus waits at most 25 s for the daemon's reply.
-  // The reply is two short lines from a system service; the collected text
-  // is complete when exited() arrives.
+  // busctl has its own D-Bus deadline. Stop it as soon as its reply exceeds 64 KiB.
   property Process probe: Process {
     command: ["busctl", "--json=short", "get-property", "net.hadess.PowerProfiles", "/net/hadess/PowerProfiles", "net.hadess.PowerProfiles", "ActiveProfile", "Profiles"]
     stdout: StdioCollector {
       id: probeOutput
-      waitForEnd: true
+      // Inspect raw pipe bytes on each read. Decode only the complete, accepted reply.
+      waitForEnd: false
+      readonly property int byteLimit: 65536
+      onDataChanged: if (data.byteLength > byteLimit && root.probe.running)
+        root.probe.signal(9)
     }
     onExited: function (code) {
-      root.finishProbe(code === 0 ? probeOutput.text : "")
+      root.finishProbe(code === 0 && probeOutput.data.byteLength <= probeOutput.byteLimit ? probeOutput.text : "")
     }
     onRunningChanged: if (!running)
       root.finishProbe("")
@@ -295,8 +294,12 @@ QtObject {
         root.refreshProfiles()
     }
     function onHasPerformanceProfileChanged() {
+      // A probe started before this signal can no longer publish either success or failure.
+      root.probeInFlight = false
       if (root.profilesKnown)
         root.profiles = Model.availableProfiles(PowerProfiles.hasPerformanceProfile)
+      if (!root.profilesKnown || !root.profiles.includes(root.active))
+        root.refreshProfiles()
     }
   }
 

@@ -30,7 +30,9 @@ again at once. With `bash` too, the widget recovers, and a profile picked
 with the keys goes through the real helper and shows as the active one. Last,
 an AC default is picked whose save succeeds while `omarchy-powerprofiles-set`
 fails: the dropdown keeps the pick until the saved file is read and never
-shows the old default again.
+shows the old default again. A visible default whose durability could not be
+confirmed also keeps its pick, refreshes from disk, and reconciles the active
+profile.
 
 A third run loads the popup body alone and feeds it battery and profile
 states: the visible texts for discharging, charging, holding, several
@@ -460,6 +462,7 @@ ShellRoot {
 FAILED_START = r"""import QtQuick
 import QtTest
 import Quickshell
+import Quickshell.Io
 import qs.Ui
 import "harness"
 import "plugin" as Plugin
@@ -593,12 +596,34 @@ ShellRoot {
         if (!ok) return shell.fail("the saved AC default never reached the dropdown: " + state() + ", value " + dd.value)
         if (service.actionError !== "Default saved, but the active profile could not be applied. Try again.") return shell.fail("the helper's reply: " + state())
         if (JSON.stringify(shownValues) !== '["power-saver"]') return shell.fail("the AC dropdown showed " + JSON.stringify(shownValues) + " after a default that was saved but not applied")
+        // Hold the cached default until the action reloads the fixture's replacement.
+        service.acFile.watchChanges = false
+        console.log("FOAMY PHASE uncertain default")
+      })
+    })
+  }
+  IpcHandler {
+    target: "durability-test"
+    function pick(): void {
+      var dd = shell.find(one.popup.bodyItem, "acDefault")
+      if (dd.value !== "power-saver") return shell.fail("expected the cached AC default before the pick")
+      var shown = []
+      dd.shownValueChanged.connect(function() { shown.push(dd.shownValue) })
+      dd.select("balanced")
+      wait.waitFor(function() {
+        return !service.busy && service.actionError !== "" && dd.value === "balanced" && service.active === "balanced"
+      }, 10000, function(ok) {
+        if (!ok || service.actionError !== "The default is visible, but it may not survive a restart. Try saving again.")
+          return shell.fail("durability warning, disk and active profile: " + shell.state())
+        if (JSON.stringify(shown) !== '["balanced"]')
+          return shell.fail("the confirmed AC choice reverted before reload: " + JSON.stringify(shown))
         one.close()
         console.log("FOAMY DONE")
         Qt.quit()
       })
-    })
+    }
   }
+
 }
 """
 
@@ -890,19 +915,41 @@ def run_failed_start(host):
                     f"qs ipc call {PLUGIN_ID} refresh: exit {reply.returncode} {reply.stdout}{reply.stderr}"
                 )
         else:
-            # Every command is installed: the scene ends by itself.
-            r.wait(60)
+            saved = r.base / "home/.local/state/omarchy/powerprofiles/ac"
+            if r.wait_for_log("FOAMY PHASE uncertain default", 30) and saved.read_text() == "power-saver\n":
+                # Exercise the QML reply contract. The native fault-injection test covers
+                # the writer's actual post-rename directory sync failure.
+                wrapper = stub / "timeout"
+                wrapper.unlink()
+                wrapper.write_text(
+                    "#!/bin/bash\n"
+                    "[[ ${@: -3:1} == default && ${@: -2:1} == ac && ${@: -1} == balanced ]] || exit 2\n"
+                    'printf "balanced\\n" > "$HOME/.local/state/omarchy/powerprofiles/ac"\n'
+                    'printf "balanced\\n" > "$FOAMY_ACTIVE"\n'
+                    """echo '{"ok":false,"error":{"code":"DEFAULT_DURABILITY_UNCONFIRMED","message":"The default is visible, but it may not survive a restart. Try saving again."}}'\n"""
+                    "exit 1\n"
+                )
+                wrapper.chmod(0o755)
+                subprocess.run(
+                    [qs, "ipc", "-p", str(r.root), "call", "durability-test", "pick"],
+                    env=r.env,
+                    check=True,
+                    timeout=15,
+                )
+                r.wait(20)
+            else:
+                problems.append("the first AC default was not saved before the durability check")
     finally:
         r.stop()
     r.ok = "FOAMY DONE" in r.log and not r.failures()
     sets = [line for line in busctl_lines(log) if "set-property" in line]
     want = f"--system set-property {PPD} ActiveProfile s performance"
     if sets != [want]:
-        problems.append(f"one set-property for performance, got {sets}")
-    if active.read_text() != "performance\n":
+        problems.append(f"one set-property for the profile pick, got {sets}")
+    if active.read_text() != "balanced\n":
         problems.append(f"the stub daemon's profile: {active.read_text()!r}")
     saved = r.base / "home/.local/state/omarchy/powerprofiles/ac"
-    if r.ok and (not saved.exists() or saved.read_text() != "power-saver\n"):
+    if r.ok and (not saved.exists() or saved.read_text() != "balanced\n"):
         problems.append(f"the helper saved the AC default: {saved.read_text() if saved.exists() else 'no file'!r}")
     return finish(r, "foamy-power runtime (commands that can't start, then recovery)", problems)
 
@@ -998,6 +1045,117 @@ ShellRoot {
     return finish(r, "foamy-power runtime (unreadable and missing defaults)")
 
 
+def run_probe_order(host):
+    scene = r"""import QtQuick
+import Quickshell
+import "harness"
+import "plugin" as Plugin
+ShellRoot {
+  id: shell
+  readonly property var service: Plugin.PowerService
+  property string phase: "initial"
+  property bool lostAvailability: false
+  property bool waitingForFragment: false
+  Loader { id: loader; active: false; sourceComponent: Component { Plugin.Panel { moduleName: "foamy.power" } } }
+  FoamyWait { id: wait }
+  function fail(message) { console.log("FOAMY FAIL " + message); Qt.quit() }
+  function step(mode, next) {
+    phase = mode
+    service.refreshProfiles()
+    wait.waitFor(function() {
+      return !service.probe.running && (mode !== "recovering" || service.profilesKnown)
+    }, 5000, function(ok) {
+      if (!ok) fail("probe did not settle: " + mode)
+      else next()
+    })
+  }
+  Connections {
+    target: service.probe
+    function onStarted() {
+      if (phase === "stale") {
+        // The private bus has no performance profile. This signal is newer than the pending reply.
+        service.profileWatcher.target.hasPerformanceProfileChanged()
+        if (service.profiles.includes("performance")) return shell.fail("availability signal did not remove Performance")
+        lostAvailability = true
+      }
+      if (phase === "recovering") {
+        // With profiles unknown, invalidating this reply must queue a fresh read.
+        lostAvailability = true
+        phase = "limit"
+        service.profileWatcher.target.hasPerformanceProfileChanged()
+        service.probe.write("stale\n")
+        return
+      }
+      waitingForFragment = phase === "limit"
+      service.probe.write(phase + "\n")
+    }
+  }
+  Connections {
+    target: service.probe.stdout
+    function onDataChanged() {
+      if (shell.waitingForFragment && service.probe.stdout.data.byteLength > 0) {
+        shell.waitingForFragment = false
+        service.probe.write("continue\n")
+      }
+    }
+  }
+  Connections {
+    target: service
+    function onProfilesChanged() {
+      if (lostAvailability && service.profiles.includes("performance"))
+        shell.fail("the older probe restored Performance")
+    }
+  }
+  Component.onCompleted: {
+    service.probe.stdinEnabled = true
+    loader.active = true
+    wait.waitFor(function() { return service.profilesKnown }, 5000, function(ok) {
+      if (!ok || !service.profiles.includes("performance")) return fail("missing initial profiles")
+      step("stale", function() {
+        if (service.profiles.length !== 2 || !service.profilesKnown) return fail("lost the signalled availability")
+        lostAvailability = false
+        step("oversized", function() {
+          if (service.profilesKnown || !service.profilesError) return fail("oversized profile reply was accepted")
+          step("recovering", function() {
+            if (service.profiles.length !== 2 || service.profilesError) return fail("fresh reply at the byte limit did not recover")
+            console.log("FOAMY DONE")
+            Qt.quit()
+          })
+        })
+      })
+    })
+  }
+}
+"""
+    producer = r"""#!/usr/bin/python3
+import json, sys
+phase = input()
+active = json.dumps({"type": "s", "data": "balanced"})
+names = ("power-saver", "balanced") if phase == "limit" else ("power-saver", "balanced", "performance")
+entries = [{"Profile": {"type": "s", "data": p}} for p in names]
+# UTF-8 metadata keeps the character count below the byte cap.
+entries[0]["Driver"] = {"type": "s", "data": "ø" * 100}
+reply = active + "\n" + json.dumps({"type": "aa{sv}", "data": entries}, ensure_ascii=False)
+if phase in ("limit", "oversized"):
+    reply += " " * (65536 + int(phase == "oversized") - len(reply.encode()))
+wire = reply.encode()
+if phase == "limit":
+    # Withhold the final UTF-8 byte until Quickshell has received the first fragment.
+    cut = wire.index("ø".encode()) + 1
+    sys.stdout.buffer.write(wire[:cut])
+    sys.stdout.buffer.flush()
+    assert input() == "continue"
+    wire = wire[cut:]
+sys.stdout.buffer.write(wire)
+sys.stdout.buffer.flush()
+if phase == "oversized":
+    # The producer withholds EOF. Overflow must terminate the read immediately.
+    sys.stdin.readline()
+"""
+    r = harness.Run(host, scene, plugin=plugin, fakebin={"busctl": producer})
+    return finish(r.run(timeout=25), "foamy-power runtime (probe ordering and byte limit)")
+
+
 def run_view(host):
     # A dark theme with a dim red, for the error line's contrast check.
     dim_red = kit / "tests/fixtures/themes/dim-red.toml"
@@ -1024,6 +1182,6 @@ def finish(r, name, problems=()):
 results = [
     check(host)
     for host in harness.available_hosts(what="power runtime")
-    for check in (run, run_failed_start, run_read_errors, run_view)
+    for check in (run, run_failed_start, run_read_errors, run_probe_order, run_view)
 ]
 sys.exit(0 if all(results) else 1)

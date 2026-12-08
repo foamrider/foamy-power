@@ -34,6 +34,8 @@
   "Cut": "Cut",
   "Cycle counts are per battery; no combined value is available.": "Cycle counts are per battery; no combined value is available.",
   "Default power profiles": "Default power profiles",
+  "The default is visible, but it may not survive a restart. Try saving again.": "The default is visible, but it may not survive a restart. Try saving again.",
+  "The default is visible, but it may not survive a restart and the active profile could not be applied. Try saving again.": "The default is visible, but it may not survive a restart and the active profile could not be applied. Try saving again.",
   "Default saved, but the active profile could not be applied. Try again.": "Default saved, but the active profile could not be applied. Try again.",
   "Discharging at": "Discharging at",
   "Full capacity": "Full capacity",
